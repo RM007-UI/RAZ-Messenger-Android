@@ -711,12 +711,14 @@ public final class RazMarkReadAfterSend {
         if (peer == null) return;
 
         final long dialogId;
-        if (peer.user_id != 0) {
-            dialogId = peer.user_id;
-        } else if (peer.chat_id != 0) {
-            dialogId = -peer.chat_id;
-        } else if (peer.channel_id != 0) {
-            dialogId = -peer.channel_id;
+        if (peer instanceof TLRPC.TL_inputPeerUser) {
+            dialogId = ((TLRPC.TL_inputPeerUser) peer).user_id;
+        } else if (peer instanceof TLRPC.TL_inputPeerChat) {
+            dialogId = -((TLRPC.TL_inputPeerChat) peer).chat_id;
+        } else if (peer instanceof TLRPC.TL_inputPeerChannel) {
+            dialogId = -((TLRPC.TL_inputPeerChannel) peer).channel_id;
+        } else if (peer instanceof TLRPC.TL_inputPeerSelf) {
+            dialogId = UserConfig.getInstance(account).getClientUserId();
         } else {
             return;
         }
