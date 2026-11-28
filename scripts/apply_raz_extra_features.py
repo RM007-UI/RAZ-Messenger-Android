@@ -504,7 +504,7 @@ public final class RazCalendarUtils {
 
     public static String formatYearMonth(long epochSeconds, boolean alwaysShowYear, int mode) {
         long millis = epochSeconds * 1000L;
-        boolean rtl = LocaleController.isRTL();
+        boolean rtl = LocaleController.isRTL;
         int year;
         int month;
         String monthName;
@@ -577,6 +577,8 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+
+import org.telegram.tgnet.TLRPC;
 
 public final class RazDeletedMessageTools {
     private static final int BATCH_SIZE = 200;
@@ -982,25 +984,14 @@ def main() -> int:
     insert_at_method_start(file_load_operation, r'\bvoid\s+updateParams\s*\(\s*\)\s*\{',
             download_boost_body, "download speed boost")
 
-    # Upload boost: only change chunk/connection values before the read buffer is allocated.
-    upload_boost_body = '''        if (RazFeaturePreferences.isEnabled("upload_speed_boost") && readBuffer == null) {
-            final int razChunkBytes = 256 * 1024;
-            if (uploadChunkSize >= 64 * 1024 && uploadChunkSize < razChunkBytes) {
-                uploadChunkSize = razChunkBytes;
-                int razTargetRequests = Math.max(1, 8192 / (razChunkBytes / 1024));
-                maxRequestsCount = maxRequestsCount > 0
-                        ? Math.min(maxRequestsCount, razTargetRequests)
-                        : razTargetRequests;
-            }
-            int razMaxConnections = uploadRequestsPerConnection != null
-                    ? Math.min(8, uploadRequestsPerConnection.length) : 4;
-            if (uploadConnectionsCount < razMaxConnections) {
-                uploadConnectionsCount = razMaxConnections;
-            }
-        }'''
-    insert_at_method_start(file_upload_operation,
-            r'\bvoid\s+calcTotalPartsCount\s*\(\s*\)\s*\{',
-            upload_boost_body, "upload speed boost")
+    # Upload boost: raise the native request concurrency modestly on non-slow networks.
+    # The patch is placed before Telegram allocates encryption IV buffers.
+    upload_anchor = '''                maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) / uploadChunkSize);'''
+    upload_replacement = '''                maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) / uploadChunkSize);
+                if (RazFeaturePreferences.isEnabled("upload_speed_boost") && !slowNetwork) {
+                    maxRequestsCount = Math.min(64, maxRequestsCount + 4);
+                }'''
+    replace_once(file_upload_operation, upload_anchor, upload_replacement, "upload speed boost")
 
     dialogs_source = dialogs_activity.read_text(encoding="utf-8")
     if "import org.telegram.messenger.RazFeaturePreferences;" not in dialogs_source:
@@ -1549,7 +1540,7 @@ def main() -> int:
         messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendMedia'),
         connections_manager: ('RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object)',),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
-        file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
+        file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
     }
     for file_path, needles in checks.items():
