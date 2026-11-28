@@ -1114,7 +1114,7 @@ def main() -> int:
 
     # Hide Stories in the chat list locally; this does not delete other users' stories.
     insert_at_method_start(stories_controller,
-            r"\bhasStoriesForDialog\s*\(\s*long\s+\w+\s*\)\s*\{",
+            r"\bhasStories\s*\(\s*long\s+\w+\s*\)\s*\{",
             '        if (RazFeaturePreferences.isEnabled("hide_stories")) return false;',
             "hide stories locally")
 
@@ -1453,7 +1453,7 @@ def main() -> int:
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
-        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
+        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")', 'SharedConfig.toggleChatBlur()', 'SharedConfig.chatBlurEnabled()'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
