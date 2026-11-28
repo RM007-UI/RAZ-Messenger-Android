@@ -891,7 +891,7 @@ def main() -> int:
 
     # Hide Stories in the chat list locally; this does not delete other users' stories.
     insert_at_method_start(stories_controller,
-            r"\bhasStoriesForDialog\s*\(\s*long\s+\w+\s*\)\s*\{",
+            r"\bhasStories\s*\(\s*long\s+\w+\s*\)\s*\{",
             '        if (RazFeaturePreferences.isEnabled("hide_stories")) return false;',
             "hide stories locally")
 
