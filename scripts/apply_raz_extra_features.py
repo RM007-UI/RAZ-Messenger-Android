@@ -1517,7 +1517,7 @@ def main() -> int:
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
         settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
-        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history", "Clear all retained deleted messages", "RazDeletedMessageTools.clearAll("),
+        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history", "Clear all retained deleted messages", "RazDeletedMessageTools.clearAll(", "SharedConfig.chatBlurEnabled()", "SharedConfig.toggleChatBlur()"),
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
@@ -1548,7 +1548,7 @@ def main() -> int:
         connections_manager: ('RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object)',),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
-        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")', 'SharedConfig.toggleChatBlur()', 'SharedConfig.chatBlurEnabled()'),
+        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
