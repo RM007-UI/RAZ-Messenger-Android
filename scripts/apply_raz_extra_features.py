@@ -322,7 +322,8 @@ public final class RazFeaturesDialog {
                 "Hide new-chat button",
                 "Disable channel swipe-back",
                 "Disable profile swipe-back",
-                "Disable number rounding"
+                "Disable number rounding",
+                "Hide in-app update prompt"
         };
         final String[] keys = {
                 "hide_typing",
@@ -340,7 +341,8 @@ public final class RazFeaturesDialog {
                 "hide_new_chat_button",
                 "disable_channel_swipe",
                 "disable_profile_swipe",
-                "disable_number_rounding"
+                "disable_number_rounding",
+                "hide_update_app"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -382,8 +384,9 @@ def main() -> int:
     chat_message_cell = ui / "Cells/ChatMessageCell.java"
     dialogs_activity = ui / "DialogsActivity.java"
     features_dialog = ui / "RazFeaturesDialog.java"
+    shared_config = messenger / "SharedConfig.java"
 
-    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, shared_config)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -476,13 +479,17 @@ def main() -> int:
                 if (RazFeaturePreferences.shouldShowDeletedMessages() && update.messages != null) {
                     ArrayList<MessageObject> cachedMessages = dialogMessage.get(dialogId);
                     if (cachedMessages != null) {
-                        for (MessageObject existing : new ArrayList<>(cachedMessages)) {
+                        for (MessageObject existing : cachedMessages) {
                             if (existing != null && existing.messageOwner != null
-                                    && update.messages.remove(Integer.valueOf(existing.getId()))) {
-                                RazFeaturePreferences.markMessageDeleted(dialogId, existing.getId());
+                                    && update.messages.contains(existing.getId())) {
                                 existing.forceUpdate = true;
                             }
                         }
+                    }
+                    // Persist the dialog/message pair even when the message is not currently in memory.
+                    for (int messageId : new ArrayList<>(update.messages)) {
+                        RazFeaturePreferences.markMessageDeleted(dialogId, messageId);
+                        update.messages.remove(Integer.valueOf(messageId));
                     }
                     NotificationCenter.getInstance(currentAccount).postNotificationName(
                             NotificationCenter.updateInterfaces, UPDATE_MASK_ALL);
@@ -699,6 +706,20 @@ def main() -> int:
         if (currentMessageObject.isStakedDice()) {'''
     replace_once(chat_message_cell, time_anchor, time_replacement, "message ID timestamp")
 
+    # Hide the in-app update prompt without changing account/server entitlements.
+    update_available_anchor = '''    public static boolean isAppUpdateAvailable() {'''
+    update_available_replacement = '''    public static boolean isAppUpdateAvailable() {
+        if (RazFeaturePreferences.isEnabled("hide_update_app")) {
+            return false;
+        }'''
+    replace_once(shared_config, update_available_anchor, update_available_replacement, "hide app update prompt")
+
+    update_set_anchor = '''    public static boolean setNewAppVersionAvailable(TLRPC.TL_help_appUpdate update) {'''
+    update_set_replacement = '''    public static boolean setNewAppVersionAvailable(TLRPC.TL_help_appUpdate update) {
+        if (RazFeaturePreferences.isEnabled("hide_update_app")) {
+            return false;
+        }'''
+    replace_once(shared_config, update_set_anchor, update_set_replacement, "suppress app update notification")
 
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
@@ -721,6 +742,7 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
         ),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "', 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
+        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -738,6 +760,7 @@ def main() -> int:
     print("  - Copy and display Message ID")
     print("  - Show seconds in message timestamps")
     print("  - Keep deleted messages inline and mark them Deleted")
+    print("  - Hide the in-app update prompt")
     return 0
 
 
