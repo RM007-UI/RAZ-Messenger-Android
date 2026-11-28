@@ -100,14 +100,20 @@ public final class RazFeaturesDialog {
                 "Hide read receipts in private chats",
                 "Hide read receipts in groups",
                 "Hide read receipts in channels",
-                "Hide story view status"
+                "Hide story view status",
+                "Hide online status",
+                "Hide phone number in profiles",
+                "Add copy-message-ID action"
         };
         final String[] keys = {
                 "hide_typing",
                 "hide_seen_private",
                 "hide_seen_groups",
                 "hide_seen_channels",
-                "hide_story_views"
+                "hide_story_views",
+                "hide_online",
+                "hide_phone",
+                "show_message_id"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -140,8 +146,10 @@ def main() -> int:
     settings = ui / "SettingsActivity.java"
     messages_controller = messenger / "MessagesController.java"
     stories_controller = messenger / "StoriesController.java"
+    profile_activity = ui / "ProfileActivity.java"
+    chat_activity = ui / "ChatActivity.java"
 
-    required = (settings, messages_controller, stories_controller)
+    required = (settings, messages_controller, stories_controller, profile_activity, chat_activity)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -191,6 +199,11 @@ def main() -> int:
         if (task.replyId != 0 && task.monoForumPeerId == 0) {'''
     replace_once(messages_controller, read_anchor, read_replacement, "hide read receipts")
 
+    # Hide Online: route the app's active-status transition through its existing offline branch.
+    online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
+    online_replacement = '''            if (!RazFeaturePreferences.isEnabled("hide_online") && !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
+    replace_once(messages_controller, online_anchor, online_replacement, "hide online status")
+
     # Hide Story View: retain local story progress but suppress the read/view RPC.
     story_anchor = '''            TL_stories.TL_stories_readStories req = new TL_stories.TL_stories_readStories();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
@@ -204,6 +217,53 @@ def main() -> int:
             }'''
     replace_once(stories_controller, story_anchor, story_replacement, "hide story read status")
 
+    # Hide Phone: mask the profile value and block the local phone-row action.
+    profile_import_anchor = "import org.telegram.messenger.R;\\n"
+    if profile_import_anchor in profile_activity.read_text(encoding="utf-8"):
+        insert_after_once(profile_activity, profile_import_anchor.rstrip("\\n"),
+                "\\nimport org.telegram.messenger.RazFeaturePreferences;", "profile feature import")
+    phone_click_anchor = '''        } else if (position == phoneRow || position == numberRow) {
+            if (editRow(view, position)) return true;'''
+    phone_click_replacement = '''        } else if (position == phoneRow || position == numberRow) {
+            if (RazFeaturePreferences.isEnabled("hide_phone")) return true;
+            if (editRow(view, position)) return true;'''
+    replace_once(profile_activity, phone_click_anchor, phone_click_replacement, "hide phone click")
+
+    phone_vcard_anchor = '''                        if (user != null && !TextUtils.isEmpty(vcardPhone)) {'''
+    phone_vcard_replacement = '''                        if (!RazFeaturePreferences.isEnabled("hide_phone") && user != null && !TextUtils.isEmpty(vcardPhone)) {'''
+    replace_once(profile_activity, phone_vcard_anchor, phone_vcard_replacement, "hide vCard phone")
+    phone_value_anchor = '''                        } else if (user != null && !TextUtils.isEmpty(user.phone)) {'''
+    phone_value_replacement = '''                        } else if (!RazFeaturePreferences.isEnabled("hide_phone") && user != null && !TextUtils.isEmpty(user.phone)) {'''
+    replace_once(profile_activity, phone_value_anchor, phone_value_replacement, "hide account phone")
+
+    # Show Message ID: add a native context-menu action that copies the selected message ID.
+    chat_import_anchor = "import org.telegram.messenger.R;\\n"
+    chat_source = chat_activity.read_text(encoding="utf-8")
+    if chat_import_anchor in chat_source and "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
+        insert_after_once(chat_activity, chat_import_anchor.rstrip("\\n"),
+                "\\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
+
+    option_anchor = "    public final static int OPTION_SEND_MONEY = 117;"
+    option_addition = "\\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
+    insert_after_once(chat_activity, option_anchor, option_addition, "copy message ID option constant")
+
+    menu_anchor = '''        final boolean isEphemeralFromBot = isEphemeral && !message.isOut();'''
+    menu_addition = '''
+        if (RazFeaturePreferences.isEnabled("show_message_id") && message != null && message.getId() > 0) {
+            items.add("Copy Message ID");
+            options.add(OPTION_COPY_MESSAGE_ID);
+            icons.add(R.drawable.msg_copy);
+        }'''
+    insert_after_once(chat_activity, menu_anchor, menu_addition, "copy message ID menu item")
+
+    option_handler_anchor = "            case OPTION_COPY: {"
+    option_handler = '''            case OPTION_COPY_MESSAGE_ID: {
+                AndroidUtilities.addToClipboard(String.valueOf(selectedObject.getId()));
+                break;
+            }
+'''
+    insert_after_once(chat_activity, option_handler_anchor, option_handler, "copy message ID handler")
+
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
         settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
@@ -212,6 +272,8 @@ def main() -> int:
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
         ),
         stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")',),
+        profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")',),
+        chat_activity: ('OPTION_COPY_MESSAGE_ID', 'RazFeaturePreferences.isEnabled("show_message_id")'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -224,8 +286,9 @@ def main() -> int:
     print("  - Hide Typing")
     print("  - Hide Seen (private chats / groups / channels)")
     print("  - Hide Story View status")
-    print("  - Additional TeleVip-style controls are exposed for subsequent native ports;")
-    print("    they remain inactive until their corresponding core implementation is added.")
+    print("  - Hide Online status")
+    print("  - Hide Phone in profiles")
+    print("  - Copy Message ID from the native message menu")
     return 0
 
 
