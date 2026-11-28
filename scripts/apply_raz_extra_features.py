@@ -684,6 +684,8 @@ import android.content.Context;
 
 import org.telegram.messenger.RazFeaturePreferences;
 import org.telegram.messenger.RazMessageArchive;
+import org.telegram.messenger.RazDeletedMessageTools;
+import org.telegram.messenger.UserConfig;
 
 public final class RazFeaturesDialog {
     private RazFeaturesDialog() {}
@@ -761,8 +763,35 @@ public final class RazFeaturesDialog {
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
-                .setNeutralButton("Speed", (dialog, which) -> showSpeedControls(context))
+                .setNeutralButton("Manage", (dialog, which) -> showManagement(context))
                 .setNegativeButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
+                .show();
+    }
+
+    private static void showManagement(Context context) {
+        final String[] actions = {
+                "Download speed",
+                "Calendar",
+                "Clear all retained deleted messages"
+        };
+        new AlertDialog.Builder(context)
+                .setTitle("RAZ Management")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        showSpeedControls(context);
+                    } else if (which == 1) {
+                        showCalendarControls(context);
+                    } else if (which == 2) {
+                        new AlertDialog.Builder(context)
+                                .setTitle("Clear retained messages?")
+                                .setMessage("This removes retained copies only from this device. It does not send delete requests to Telegram.")
+                                .setPositiveButton("Clear on this device", (confirm, action) ->
+                                        RazDeletedMessageTools.clearAll(context, UserConfig.selectedAccount))
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Close", null)
                 .show();
     }
 
@@ -775,7 +804,6 @@ public final class RazFeaturesDialog {
                     dialog.dismiss();
                 })
                 .setPositiveButton("Close", null)
-                .setNegativeButton("Calendar", (dialog, which) -> showCalendarControls(context))
                 .show();
     }
 
@@ -830,6 +858,7 @@ def main() -> int:
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(messenger / "RazCalendarUtils.java", CALENDAR_SOURCE)
+    write_new_file(messenger / "RazDeletedMessageTools.java", DELETED_TOOLS_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
 
     # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
