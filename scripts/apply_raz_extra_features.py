@@ -103,7 +103,8 @@ public final class RazFeaturesDialog {
                 "Hide story view status",
                 "Hide online status",
                 "Hide phone number in profiles",
-                "Show message ID beside timestamps and in the copy menu"
+                "Show message ID beside timestamps and in the copy menu",
+                "Show seconds in message timestamps"
         };
         final String[] keys = {
                 "hide_typing",
@@ -113,7 +114,8 @@ public final class RazFeaturesDialog {
                 "hide_story_views",
                 "hide_online",
                 "hide_phone",
-                "show_message_id"
+                "show_message_id",
+                "show_time_seconds"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -146,11 +148,12 @@ def main() -> int:
     settings = ui / "SettingsActivity.java"
     messages_controller = messenger / "MessagesController.java"
     stories_controller = messenger / "StoriesController.java"
+    locale_controller = messenger / "LocaleController.java"
     profile_activity = ui / "ProfileActivity.java"
     chat_activity = ui / "ChatActivity.java"
     chat_message_cell = ui / "Cells/ChatMessageCell.java"
 
-    required = (settings, messages_controller, stories_controller, profile_activity, chat_activity, chat_message_cell)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -204,6 +207,30 @@ def main() -> int:
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
     online_replacement = '''            if (!RazFeaturePreferences.isEnabled("hide_online") && !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
     replace_once(messages_controller, online_anchor, online_replacement, "hide online status")
+
+
+    # Also suppress the increment-views RPC used by the story viewer itself.
+    increment_anchor = '''            TL_stories.TL_stories_incrementStoryViews req = new TL_stories.TL_stories_incrementStoryViews();
+            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+            req.id.add(storyId);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {});'''
+    increment_replacement = '''            TL_stories.TL_stories_incrementStoryViews req = new TL_stories.TL_stories_incrementStoryViews();
+            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+            req.id.add(storyId);
+            if (!RazFeaturePreferences.isEnabled("hide_story_views")) {
+                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {});
+            }'''
+    replace_once(stories_controller, increment_anchor, increment_replacement, "hide story increment views")
+
+    # Show seconds using Telegram's own locale- and 12/24-hour-aware formatter.
+    formatter_anchor = '''    public FastDateFormat getFormatterDay() {
+        if (formatterDay == null) {'''
+    formatter_replacement = '''    public FastDateFormat getFormatterDay() {
+        if (RazFeaturePreferences.isEnabled("show_time_seconds")) {
+            return getFormatterDayWithSeconds();
+        }
+        if (formatterDay == null) {'''
+    replace_once(locale_controller, formatter_anchor, formatter_replacement, "show timestamp seconds")
 
     # Hide Story View: retain local story progress but suppress the read/view RPC.
     story_anchor = '''            TL_stories.TL_stories_readStories req = new TL_stories.TL_stories_readStories();
@@ -292,7 +319,8 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
         ),
-        stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")',),
+        stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'RazFeaturePreferences.isEnabled("hide_story_views")'),
+        locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")',)
         profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")',),
         chat_activity: ('OPTION_COPY_MESSAGE_ID', 'RazFeaturePreferences.isEnabled("show_message_id")'),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "',
@@ -310,7 +338,8 @@ def main() -> int:
     print("  - Hide Story View status")
     print("  - Hide Online status")
     print("  - Hide Phone in profiles")
-    print("  - Copy Message ID from the native message menu")
+    print("  - Copy and display Message ID")
+    print("  - Show seconds in message timestamps")
     return 0
 
 
