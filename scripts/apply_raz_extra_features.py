@@ -1246,7 +1246,7 @@ def main() -> int:
 
     # Mark Read After Send: process only outgoing message/media RPCs and read the prior local history.
     if "import org.telegram.messenger.RazMarkReadAfterSend;" not in connections_manager.read_text(encoding="utf-8"):
-        insert_after_once(connections_manager, "import org.telegram.messenger.R;",
+        insert_after_once(connections_manager, "import org.telegram.messenger.MessagesController;",
                 "\nimport org.telegram.messenger.RazMarkReadAfterSend;", "mark-read feature import")
     insert_at_method_start(
             connections_manager,
