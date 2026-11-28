@@ -310,6 +310,45 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
         }
     }
 
+    public static ArrayList<long[]> getDeletedBatch(int limit) {
+        ArrayList<long[]> rows = new ArrayList<>();
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return rows;
+        Cursor cursor = null;
+        try {
+            SQLiteDatabase db = archive.getWritableDatabase();
+            archive.migrateLegacyDeletedIds(db);
+            int safeLimit = Math.max(1, Math.min(1000, limit));
+            cursor = db.rawQuery(
+                    "SELECT dialog_id,message_id FROM " + DELETED_TABLE +
+                            " ORDER BY dialog_id,message_id LIMIT " + safeLimit,
+                    null);
+            while (cursor.moveToNext()) {
+                rows.add(new long[]{cursor.getLong(0), cursor.getInt(1)});
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return rows;
+    }
+
+    public static void removeDeleted(long dialogId, int messageId) {
+        if (dialogId == 0 || messageId == 0) return;
+        String key = deletedKey(dialogId, messageId);
+        DELETED_CACHE.remove(key);
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return;
+        try {
+            archive.getWritableDatabase().delete(
+                    DELETED_TABLE, "dialog_id=? AND message_id=?",
+                    new String[]{String.valueOf(dialogId), String.valueOf(messageId)});
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+    }
+
     public static void savePreviousEdit(TLRPC.Message message) {
         save(message, "Previous edit");
     }
@@ -530,6 +569,114 @@ public final class RazCalendarUtils {
 '''
 
 
+DELETED_TOOLS_SOURCE = r'''package org.telegram.messenger;
+
+import android.content.Context;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
+public final class RazDeletedMessageTools {
+    private static final int BATCH_SIZE = 200;
+
+    private RazDeletedMessageTools() {}
+
+    public static void deleteLocalMessage(int account, long dialogId, long channelId,
+                                          int messageId, int topicId) {
+        if (account < 0 || dialogId == 0 || messageId <= 0) return;
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (storage == null || storage.getStorageQueue() == null) return;
+
+        storage.getStorageQueue().postRunnable(() -> {
+            try {
+                ArrayList<Integer> ids = new ArrayList<>(1);
+                ids.add(messageId);
+                storage.markMessagesAsDeleted(dialogId, ids, false, true, 0, topicId);
+                storage.updateDialogsWithDeletedMessages(dialogId, channelId, ids, null);
+                RazMessageArchive.removeDeleted(dialogId, messageId);
+                AndroidUtilities.runOnUIThread(() ->
+                        NotificationCenter.getInstance(account).postNotificationName(
+                                NotificationCenter.messagesDeleted, ids, channelId, false));
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+    public static void clearAll(Context context, int account) {
+        if (account < 0) return;
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (storage == null || storage.getStorageQueue() == null) return;
+        Context appContext = context != null
+                ? context.getApplicationContext()
+                : ApplicationLoader.applicationContext;
+
+        storage.getStorageQueue().postRunnable(() -> {
+            int removedCount = 0;
+            String previousFirst = null;
+            try {
+                while (true) {
+                    ArrayList<long[]> batch = RazMessageArchive.getDeletedBatch(BATCH_SIZE);
+                    if (batch.isEmpty()) break;
+                    String firstKey = batch.get(0)[0] + ":" + batch.get(0)[1];
+                    if (firstKey.equals(previousFirst)) {
+                        FileLog.e("RAZ retained-message cleanup stopped because the database made no progress");
+                        break;
+                    }
+                    previousFirst = firstKey;
+
+                    Map<Long, ArrayList<Integer>> notifications = new HashMap<>();
+                    for (long[] ref : batch) {
+                        long dialogId = ref[0];
+                        int messageId = (int) ref[1];
+                        long channelId = resolveChannelId(dialogId, account);
+
+                        ArrayList<Integer> ids = new ArrayList<>(1);
+                        ids.add(messageId);
+                        storage.markMessagesAsDeleted(dialogId, ids, false, true, 0, 0);
+                        storage.updateDialogsWithDeletedMessages(dialogId, channelId, ids, null);
+                        RazMessageArchive.removeDeleted(dialogId, messageId);
+                        notifications.computeIfAbsent(channelId, key -> new ArrayList<>()).add(messageId);
+                        removedCount++;
+                    }
+
+                    AndroidUtilities.runOnUIThread(() -> {
+                        for (Map.Entry<Long, ArrayList<Integer>> entry : notifications.entrySet()) {
+                            NotificationCenter.getInstance(account).postNotificationName(
+                                    NotificationCenter.messagesDeleted, entry.getValue(), entry.getKey(), false);
+                        }
+                    });
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+
+            final int totalRemoved = removedCount;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (appContext != null) {
+                    Toast.makeText(appContext,
+                            "Removed " + totalRemoved + " retained messages from this device",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private static long resolveChannelId(long dialogId, int account) {
+        if (dialogId >= 0) return 0;
+        try {
+            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            return ChatObject.isChannel(chat) ? chat.id : 0;
+        } catch (Throwable error) {
+            FileLog.e(error);
+            return 0;
+        }
+    }
+}
+'''
+
 DIALOG_SOURCE = r'''package org.telegram.ui;
 
 import android.app.AlertDialog;
@@ -537,6 +684,8 @@ import android.content.Context;
 
 import org.telegram.messenger.RazFeaturePreferences;
 import org.telegram.messenger.RazMessageArchive;
+import org.telegram.messenger.RazDeletedMessageTools;
+import org.telegram.messenger.UserConfig;
 
 public final class RazFeaturesDialog {
     private RazFeaturesDialog() {}
@@ -614,8 +763,35 @@ public final class RazFeaturesDialog {
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
-                .setNeutralButton("Speed", (dialog, which) -> showSpeedControls(context))
+                .setNeutralButton("Manage", (dialog, which) -> showManagement(context))
                 .setNegativeButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
+                .show();
+    }
+
+    private static void showManagement(Context context) {
+        final String[] actions = {
+                "Download speed",
+                "Calendar",
+                "Clear all retained deleted messages"
+        };
+        new AlertDialog.Builder(context)
+                .setTitle("RAZ Management")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        showSpeedControls(context);
+                    } else if (which == 1) {
+                        showCalendarControls(context);
+                    } else if (which == 2) {
+                        new AlertDialog.Builder(context)
+                                .setTitle("Clear retained messages?")
+                                .setMessage("This removes retained copies only from this device. It does not send delete requests to Telegram.")
+                                .setPositiveButton("Clear on this device", (confirm, action) ->
+                                        RazDeletedMessageTools.clearAll(context, UserConfig.selectedAccount))
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Close", null)
                 .show();
     }
 
@@ -628,7 +804,6 @@ public final class RazFeaturesDialog {
                     dialog.dismiss();
                 })
                 .setPositiveButton("Close", null)
-                .setNegativeButton("Calendar", (dialog, which) -> showCalendarControls(context))
                 .show();
     }
 
@@ -683,6 +858,7 @@ def main() -> int:
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(messenger / "RazCalendarUtils.java", CALENDAR_SOURCE)
+    write_new_file(messenger / "RazDeletedMessageTools.java", DELETED_TOOLS_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
 
     # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
@@ -1032,9 +1208,12 @@ def main() -> int:
     if "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
         insert_after_once(chat_activity, chat_import_anchor,
                 "\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
+    if "import org.telegram.messenger.RazDeletedMessageTools;" not in chat_source:
+        insert_after_once(chat_activity, "import org.telegram.messenger.RazFeaturePreferences;",
+                "\nimport org.telegram.messenger.RazDeletedMessageTools;", "local delete manager import")
 
     option_anchor = "    public final static int OPTION_SEND_MONEY = 117;"
-    option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
+    option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;\n    public final static int OPTION_DELETE_RETAINED_MESSAGE = 119;"
     insert_after_once(chat_activity, option_anchor, option_addition, "copy message ID option constant")
 
     menu_anchor = '''        final boolean isEphemeralFromBot = isEphemeral && !message.isOut();'''
@@ -1043,12 +1222,28 @@ def main() -> int:
             items.add("Copy Message ID");
             options.add(OPTION_COPY_MESSAGE_ID);
             icons.add(R.drawable.msg_copy);
+        }
+        if (message != null && message.messageOwner != null
+                && RazFeaturePreferences.isMessageDeleted(message.getDialogId(), message.getId())) {
+            items.add("Delete locally from this device");
+            options.add(OPTION_DELETE_RETAINED_MESSAGE);
+            icons.add(R.drawable.msg_delete);
         }'''
     insert_after_once(chat_activity, menu_anchor, menu_addition, "copy message ID menu item")
 
     option_handler_anchor = '''            case OPTION_RETRY: {'''
     option_handler = '''            case OPTION_COPY_MESSAGE_ID: {
                 AndroidUtilities.addToClipboard(String.valueOf(selectedObject.getId()));
+                break;
+            }
+            case OPTION_DELETE_RETAINED_MESSAGE: {
+                if (selectedObject != null && selectedObject.messageOwner != null) {
+                    long dialogId = selectedObject.getDialogId();
+                    long channelId = currentChat != null && ChatObject.isChannel(currentChat)
+                            ? currentChat.id : 0;
+                    RazDeletedMessageTools.deleteLocalMessage(
+                            currentAccount, dialogId, channelId, selectedObject.getId(), 0);
+                }
                 break;
             }
             case OPTION_RETRY: {'''
@@ -1088,7 +1283,7 @@ def main() -> int:
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
         settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
-        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history"),
+        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history", "Clear all retained deleted messages", "RazDeletedMessageTools.clearAll("),
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
@@ -1102,6 +1297,8 @@ def main() -> int:
         dialogs_activity: ('RazFeaturePreferences.isEnabled("hide_new_chat_button")',),
         chat_activity: (
             'OPTION_COPY_MESSAGE_ID',
+            'OPTION_DELETE_RETAINED_MESSAGE',
+            'RazDeletedMessageTools.deleteLocalMessage(',
             'RazFeaturePreferences.isEnabled("show_message_id")',
             'RazFeaturePreferences.isEnabled("hide_pinned_messages")',
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
@@ -1110,6 +1307,7 @@ def main() -> int:
         messenger / "RazMessageArchive.java": ('CREATE TABLE IF NOT EXISTS " + DELETED_TABLE', 'INSERT OR IGNORE INTO " + DELETED_TABLE', 'public static boolean isDeleted(', 'new LruCache<>(4096)'),
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
+        messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
@@ -1141,6 +1339,8 @@ def main() -> int:
     print("  - Hide Stories locally")
     print("  - Always show Downloads icon")
     print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
+    print("  - Remove one retained deleted message locally")
+    print("  - Clear all retained deleted messages locally")
     return 0
 
 
