@@ -104,7 +104,7 @@ def main() -> int:
     replace_once(
         restart,
         '.setClassName("com.magiii.televipnext", RestartTrampolineActivity.class.getName())',
-        '.setClassName(act.getPackageName(), RestartTrampolineActivity.class.getName())',
+        '.setClassName(com.magiii.televipnext.BuildConfig.APPLICATION_ID, RestartTrampolineActivity.class.getName())',
         "restart trampoline package identity",
     )
 
