@@ -283,7 +283,12 @@ public final class RazFeaturesDialog {
                 "Show message ID beside timestamps and in the copy menu",
                 "Show seconds in message timestamps",
                 "Archive deleted text messages",
-                "Save previous text when messages are edited"
+                "Save previous text when messages are edited",
+                "Hide pinned-message banner",
+                "Hide new-chat button",
+                "Disable channel swipe-back",
+                "Disable profile swipe-back",
+                "Disable number rounding"
         };
         final String[] keys = {
                 "hide_typing",
@@ -296,7 +301,12 @@ public final class RazFeaturesDialog {
                 "show_message_id",
                 "show_time_seconds",
                 "archive_deleted_messages",
-                "save_edit_history"
+                "save_edit_history",
+                "hide_pinned_messages",
+                "hide_new_chat_button",
+                "disable_channel_swipe",
+                "disable_profile_swipe",
+                "disable_number_rounding"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -334,8 +344,9 @@ def main() -> int:
     profile_activity = ui / "ProfileActivity.java"
     chat_activity = ui / "ChatActivity.java"
     chat_message_cell = ui / "Cells/ChatMessageCell.java"
+    dialogs_activity = ui / "DialogsActivity.java"
 
-    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -343,6 +354,11 @@ def main() -> int:
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
+
+    dialogs_source = dialogs_activity.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in dialogs_source:
+        insert_after_once(dialogs_activity, "import org.telegram.messenger.R;",
+                "\nimport org.telegram.messenger.RazFeaturePreferences;", "dialogs feature import")
 
     stories_source = stories_controller.read_text(encoding="utf-8")
     if "import org.telegram.messenger.RazFeaturePreferences;" not in stories_source:
@@ -512,6 +528,69 @@ def main() -> int:
     phone_value_replacement = '''                        } else if (!RazFeaturePreferences.isEnabled("hide_phone") && user != null && !TextUtils.isEmpty(user.phone)) {'''
     replace_once(profile_activity, phone_value_anchor, phone_value_replacement, "hide account phone")
 
+    # Hide pinned-message banner without changing pinned-message state on the server.
+    pinned_anchor = '''    private void updatePinnedMessageView(boolean animated, int animateToNext) {
+        if (currentEncryptedChat != null || chatMode != 0) {
+            return;
+        }'''
+    pinned_replacement = '''    private void updatePinnedMessageView(boolean animated, int animateToNext) {
+        if (currentEncryptedChat != null || chatMode != 0) {
+            return;
+        }
+        if (RazFeaturePreferences.isEnabled("hide_pinned_messages")) {
+            hidePinnedMessageView(animated);
+            return;
+        }'''
+    replace_once(chat_activity, pinned_anchor, pinned_replacement, "hide pinned-message banner")
+
+    # Disable the swipe-back gesture only in channels/groups, leaving private chats unaffected.
+    channel_swipe_anchor = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (chatMode == MODE_QUICK_REPLIES && (messages.isEmpty() || threadMessageId == 0)) {'''
+    channel_swipe_replacement = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (RazFeaturePreferences.isEnabled("disable_channel_swipe")
+                && currentChat != null
+                && (currentChat.broadcast || currentChat.megagroup)) {
+            return false;
+        }
+        if (chatMode == MODE_QUICK_REPLIES && (messages.isEmpty() || threadMessageId == 0)) {'''
+    replace_once(chat_activity, channel_swipe_anchor, channel_swipe_replacement, "disable channel swipe-back")
+
+    # Hide the profile-screen swipe-back gesture while retaining normal back-button behavior.
+    profile_swipe_anchor = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {'''
+    profile_swipe_replacement = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (RazFeaturePreferences.isEnabled("disable_profile_swipe")) {
+            return false;
+        }
+        if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {'''
+    replace_once(profile_activity, profile_swipe_anchor, profile_swipe_replacement, "disable profile swipe-back")
+
+    # Hide only the new-chat FAB; leave the story-posting control and normal navigation intact.
+    fab_anchor = '''    private void updateFloatingButtonVisibility(boolean animated) {
+        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
+
+        if (floatingButton3 != null) {
+            floatingButton3.setButtonVisible(isVisible, animated);'''
+    fab_replacement = '''    private void updateFloatingButtonVisibility(boolean animated) {
+        final boolean isVisible = !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);
+
+        if (floatingButton3 != null) {
+            floatingButton3.setButtonVisible(isVisible && !RazFeaturePreferences.isEnabled("hide_new_chat_button"), animated);'''
+    replace_once(dialogs_activity, fab_anchor, fab_replacement, "hide new-chat button")
+
+    # Display exact integers instead of abbreviated K/M counters when requested.
+    rounding_anchor = '''    public static String formatShortNumber(int number, int[] rounded) {
+        StringBuilder K = new StringBuilder();'''
+    rounding_replacement = '''    public static String formatShortNumber(int number, int[] rounded) {
+        if (RazFeaturePreferences.isEnabled("disable_number_rounding")) {
+            if (rounded != null) {
+                rounded[0] = number;
+            }
+            return Integer.toString(number);
+        }
+        StringBuilder K = new StringBuilder();'''
+    replace_once(locale_controller, rounding_anchor, rounding_replacement, "disable number rounding")
+
     # Show Message ID: add a native context-menu action that copies the selected message ID.
     chat_import_anchor = "import org.telegram.messenger.R;"
     chat_source = chat_activity.read_text(encoding="utf-8")
@@ -555,7 +634,7 @@ def main() -> int:
                 && messageObject.getId() > 0
                 && !messageObject.notime
                 && !messageObject.isSponsored()) {
-            currentTimeString = TextUtils.concat("ID ", messageObject.getId(), " ", currentTimeString);
+            currentTimeString = TextUtils.concat("ID ", String.valueOf(messageObject.getId()), " ", currentTimeString);
         }
         if (currentMessageObject.isStakedDice()) {'''
     replace_once(chat_message_cell, time_anchor, time_replacement, "message ID timestamp")
@@ -571,9 +650,15 @@ def main() -> int:
             'RazMessageArchive.savePreviousEdit(previous.messageOwner)',
         ),
         stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'TL_stories_incrementStoryViews'),
-        locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")',),
-        profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")',),
-        chat_activity: ('OPTION_COPY_MESSAGE_ID', 'RazFeaturePreferences.isEnabled("show_message_id")'),
+        locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")', 'RazFeaturePreferences.isEnabled("disable_number_rounding")'),
+        profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")', 'RazFeaturePreferences.isEnabled("disable_profile_swipe")'),
+        dialogs_activity: ('RazFeaturePreferences.isEnabled("hide_new_chat_button")',),
+        chat_activity: (
+            'OPTION_COPY_MESSAGE_ID',
+            'RazFeaturePreferences.isEnabled("show_message_id")',
+            'RazFeaturePreferences.isEnabled("hide_pinned_messages")',
+            'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
+        ),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "'),
     }
     for file_path, needles in checks.items():
