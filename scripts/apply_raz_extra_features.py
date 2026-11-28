@@ -218,10 +218,9 @@ def main() -> int:
     replace_once(stories_controller, story_anchor, story_replacement, "hide story read status")
 
     # Hide Phone: mask the profile value and block the local phone-row action.
-    profile_import_anchor = "import org.telegram.messenger.R;\\n"
-    if profile_import_anchor in profile_activity.read_text(encoding="utf-8"):
-        insert_after_once(profile_activity, profile_import_anchor.rstrip("\\n"),
-                "\\nimport org.telegram.messenger.RazFeaturePreferences;", "profile feature import")
+    profile_import_anchor = "import org.telegram.messenger.R;"
+    insert_after_once(profile_activity, profile_import_anchor,
+            "\\nimport org.telegram.messenger.RazFeaturePreferences;", "profile feature import")
     phone_click_anchor = '''        } else if (position == phoneRow || position == numberRow) {
             if (editRow(view, position)) return true;'''
     phone_click_replacement = '''        } else if (position == phoneRow || position == numberRow) {
@@ -237,14 +236,14 @@ def main() -> int:
     replace_once(profile_activity, phone_value_anchor, phone_value_replacement, "hide account phone")
 
     # Show Message ID: add a native context-menu action that copies the selected message ID.
-    chat_import_anchor = "import org.telegram.messenger.R;\\n"
+    chat_import_anchor = "import org.telegram.messenger.R;"
     chat_source = chat_activity.read_text(encoding="utf-8")
-    if chat_import_anchor in chat_source and "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
-        insert_after_once(chat_activity, chat_import_anchor.rstrip("\\n"),
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
+        insert_after_once(chat_activity, chat_import_anchor,
                 "\\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
 
     option_anchor = "    public final static int OPTION_SEND_MONEY = 117;"
-    option_addition = "\\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
+    option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
     insert_after_once(chat_activity, option_anchor, option_addition, "copy message ID option constant")
 
     menu_anchor = '''        final boolean isEphemeralFromBot = isEphemeral && !message.isOut();'''
@@ -256,13 +255,13 @@ def main() -> int:
         }'''
     insert_after_once(chat_activity, menu_anchor, menu_addition, "copy message ID menu item")
 
-    option_handler_anchor = "            case OPTION_COPY: {"
+    option_handler_anchor = '''            case OPTION_RETRY: {'''
     option_handler = '''            case OPTION_COPY_MESSAGE_ID: {
                 AndroidUtilities.addToClipboard(String.valueOf(selectedObject.getId()));
                 break;
             }
-'''
-    insert_after_once(chat_activity, option_handler_anchor, option_handler, "copy message ID handler")
+            case OPTION_RETRY: {'''
+    replace_once(chat_activity, option_handler_anchor, option_handler, "copy message ID handler")
 
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
