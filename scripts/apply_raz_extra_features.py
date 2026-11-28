@@ -686,6 +686,7 @@ import org.telegram.messenger.RazFeaturePreferences;
 import org.telegram.messenger.RazMessageArchive;
 import org.telegram.messenger.RazDeletedMessageTools;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.SharedConfig;
 
 public final class RazFeaturesDialog {
     private RazFeaturesDialog() {}
@@ -717,7 +718,12 @@ public final class RazFeaturesDialog {
                 "Hide proxy sponsor",
                 "Hide in-app update prompt",
                 "Hide Stories locally",
-                "Always show Downloads"
+                "Always show Downloads",
+                "Hide bottom navigation bar",
+                "Show profile ID and active DC",
+                "Always show Proxy in overflow menu",
+                "Show ordinary voice messages as Music",
+                "Enable Telegram native glass blur"
         };
         final String[] keys = {
                 "hide_typing",
@@ -744,11 +750,18 @@ public final class RazFeaturesDialog {
                 "hide_proxy_sponsor",
                 "hide_update_app",
                 "hide_stories",
-                "always_show_downloads"
+                "always_show_downloads",
+                "hide_bottom_bar",
+                "show_profile_id_dc",
+                "always_show_proxy",
+                "voice_to_music",
+                "native_glass_blur"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
-            if ("show_deleted_messages".equals(keys[i])) {
+            if ("native_glass_blur".equals(keys[i])) {
+                checked[i] = SharedConfig.chatBlurEnabled();
+            } else if ("show_deleted_messages".equals(keys[i])) {
                 checked[i] = RazFeaturePreferences.shouldShowDeletedMessages();
             } else if ("show_deleted_private".equals(keys[i])
                     || "show_deleted_groups".equals(keys[i])
@@ -760,8 +773,13 @@ public final class RazFeaturesDialog {
         }
         new AlertDialog.Builder(context)
                 .setTitle("RAZ Features")
-                .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
-                        RazFeaturePreferences.setEnabled(keys[which], enabled))
+                .setMultiChoiceItems(labels, checked, (dialog, which, enabled) -> {
+                    if ("native_glass_blur".equals(keys[which])) {
+                        SharedConfig.toggleChatBlur();
+                    } else {
+                        RazFeaturePreferences.setEnabled(keys[which], enabled);
+                    }
+                })
                 .setPositiveButton("Done", null)
                 .setNeutralButton("Manage", (dialog, which) -> showManagement(context))
                 .setNegativeButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
@@ -849,8 +867,10 @@ def main() -> int:
     file_load_operation = messenger / "FileLoadOperation.java"
     file_upload_operation = messenger / "FileUploadOperation.java"
     shared_config = messenger / "SharedConfig.java"
+    main_tabs_activity = ui / "MainTabsActivity.java"
+    message_object = messenger / "MessageObject.java"
 
-    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, file_load_operation, file_upload_operation, shared_config)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, file_load_operation, file_upload_operation, shared_config, main_tabs_activity, message_object)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -906,6 +926,33 @@ def main() -> int:
     if "import org.telegram.messenger.RazFeaturePreferences;" not in stories_source:
         insert_after_once(stories_controller, "package org.telegram.ui.Stories;",
                 "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "stories feature import")
+
+    tabs_source = main_tabs_activity.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in tabs_source:
+        insert_after_once(main_tabs_activity, "import org.telegram.messenger.R;",
+                "\nimport org.telegram.messenger.RazFeaturePreferences;", "main tabs preference import")
+    tabs_anchor = '''    private void checkUi_tabsPosition() {
+        final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();'''
+    tabs_replacement = '''    private void checkUi_tabsPosition() {
+        if (RazFeaturePreferences.isEnabled("hide_bottom_bar")) {
+            if (tabsViewWrapper != null) tabsViewWrapper.setVisibility(View.GONE);
+            if (fadeView != null) fadeView.setVisibility(View.GONE);
+            return;
+        }
+        if (tabsViewWrapper != null && tabsViewWrapper.getVisibility() != View.VISIBLE) {
+            tabsViewWrapper.setVisibility(View.VISIBLE);
+        }
+        final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();'''
+    replace_once(main_tabs_activity, tabs_anchor, tabs_replacement, "hide bottom navigation bar")
+    fade_anchor = '''    private void checkUi_fadeView() {
+        if (viewPager == null || fadeView == null) {'''
+    fade_replacement = '''    private void checkUi_fadeView() {
+        if (RazFeaturePreferences.isEnabled("hide_bottom_bar")) {
+            if (fadeView != null) fadeView.setVisibility(View.GONE);
+            return;
+        }
+        if (viewPager == null || fadeView == null) {'''
+    replace_once(main_tabs_activity, fade_anchor, fade_replacement, "hide bottom navigation fade")
 
     # Expose the feature controls in the actual RAZ Settings screen.
     settings_row_anchor = (
@@ -1079,6 +1126,41 @@ def main() -> int:
         }''',
             "always show downloads")
 
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in message_object.read_text(encoding="utf-8"):
+        insert_after_once(message_object, "package org.telegram.messenger;",
+                "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "voice-to-music preference import")
+    music_anchor = '''    public boolean isMusic() {
+        return isMusicMessage(messageOwner) && !isVideo() && !isRoundVideo();
+    }'''
+    music_replacement = '''    private boolean isRazVoiceToMusicEligible() {
+        return RazFeaturePreferences.isEnabled("voice_to_music")
+                && messageOwner != null
+                && messageOwner.media != null
+                && messageOwner.media.ttl_seconds != 0x7FFFFFFF
+                && isVoiceMessage(messageOwner);
+    }
+
+    public boolean isMusic() {
+        return (isMusicMessage(messageOwner) || isRazVoiceToMusicEligible())
+                && !isVideo() && !isRoundVideo();
+    }'''
+    replace_once(message_object, music_anchor, music_replacement, "voice notes as Music")
+    voice_anchor = '''    public boolean isVoice() {
+        return isVoiceMessage(messageOwner);
+    }'''
+    voice_replacement = '''    public boolean isVoice() {
+        return isVoiceMessage(messageOwner) && !isRazVoiceToMusicEligible();
+    }'''
+    replace_once(message_object, voice_anchor, voice_replacement, "voice note classification")
+
+    # Always show Telegram's native Proxy item in the overflow menu.
+    proxy_anchor = '''            final boolean proxyVisible = proxyEnabled && !TextUtils.isEmpty(proxyAddress)
+                    || getMessagesController().blockedCountry && !SharedConfig.proxyList.isEmpty();'''
+    proxy_replacement = '''            final boolean proxyVisible = RazFeaturePreferences.isEnabled("always_show_proxy")
+                    || proxyEnabled && !TextUtils.isEmpty(proxyAddress)
+                    || getMessagesController().blockedCountry && !SharedConfig.proxyList.isEmpty();'''
+    replace_once(dialogs_activity, proxy_anchor, proxy_replacement, "always show Proxy menu item")
+
     # Hide Online: route the app's active-status transition through its existing offline branch.
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
     online_replacement = '''            if (!RazFeaturePreferences.isEnabled("hide_online") && !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
@@ -1175,6 +1257,65 @@ def main() -> int:
         }
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {'''
     replace_once(profile_activity, profile_swipe_anchor, profile_swipe_replacement, "disable profile swipe-back")
+    profile_row_field_anchor = '''    private int infoStartRow, infoEndRow;
+    private int infoSectionRow;'''
+    insert_after_once(profile_activity, profile_row_field_anchor,
+            "\n    private int razIdDcRow;", "profile ID/DC row field")
+    replace_once(profile_activity, '''        infoStartRow = -1;
+        infoEndRow = -1;''',
+            '''        infoStartRow = -1;
+        infoEndRow = -1;
+        razIdDcRow = -1;''', "reset profile ID/DC row")
+
+    profile_user_row_anchor = '''                if (isBot && user != null && user.bot_has_main_app) {
+                    botAppRow = rowCount++;
+                }
+                infoEndRow = rowCount - 1;
+                infoSectionRow = rowCount++;'''
+    profile_user_row_replacement = '''                if (isBot && user != null && user.bot_has_main_app) {
+                    botAppRow = rowCount++;
+                }
+                if (RazFeaturePreferences.isEnabled("show_profile_id_dc") && (userId != 0 || chatId != 0)) {
+                    razIdDcRow = rowCount++;
+                }
+                infoEndRow = rowCount - 1;
+                infoSectionRow = rowCount++;'''
+    replace_once(profile_activity, profile_user_row_anchor, profile_user_row_replacement, "add user ID/DC row")
+
+    profile_chat_row_anchor = '''            if (rowCount > 0) {
+                infoSectionRow = rowCount++;
+            }
+
+            if (currentChat != null && currentChat.linked_community_id != 0) {'''
+    profile_chat_row_replacement = '''            if (rowCount > 0) {
+                if (RazFeaturePreferences.isEnabled("show_profile_id_dc") && (userId != 0 || chatId != 0)) {
+                    razIdDcRow = rowCount++;
+                }
+                infoSectionRow = rowCount++;
+            }
+
+            if (currentChat != null && currentChat.linked_community_id != 0) {'''
+    replace_once(profile_activity, profile_chat_row_anchor, profile_chat_row_replacement, "add chat ID/DC row")
+
+    replace_once(profile_activity,
+            "position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow",
+            "position == phoneRow || position == locationRow || position == numberRow || position == birthdayRow || position == razIdDcRow",
+            "profile ID/DC row view type")
+    replace_once(profile_activity,
+            '''                    } else if (position == phoneRow) {
+                        String text;''',
+            '''                    } else if (position == razIdDcRow) {
+                        long razProfileId = userId != 0 ? userId : Math.abs(chatId);
+                        int activeDc = org.telegram.tgnet.ConnectionsManager
+                                .getInstance(currentAccount).getCurrentDatacenterId();
+                        detailCell.setTextAndValue(
+                                "ID: " + razProfileId,
+                                "Active DC: " + activeDc,
+                                false
+                        );
+                    } else if (position == phoneRow) {
+                        String text;''',
+            "bind profile ID and active DC")
 
     # Hide only the new-chat FAB; leave the story-posting control and normal navigation intact.
     fab_anchor = '''    private void updateFloatingButtonVisibility(boolean animated) {
@@ -1293,8 +1434,10 @@ def main() -> int:
         ),
         stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'TL_stories_incrementStoryViews'),
         locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")', 'RazFeaturePreferences.isEnabled("disable_number_rounding")'),
-        profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")', 'RazFeaturePreferences.isEnabled("disable_profile_swipe")'),
-        dialogs_activity: ('RazFeaturePreferences.isEnabled("hide_new_chat_button")',),
+        profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")', 'RazFeaturePreferences.isEnabled("disable_profile_swipe")', 'razIdDcRow', '"Active DC: "'),
+        main_tabs_activity: ('RazFeaturePreferences.isEnabled("hide_bottom_bar")', 'tabsViewWrapper.setVisibility(View.GONE)'),
+        message_object: ('isRazVoiceToMusicEligible()', 'RazFeaturePreferences.isEnabled("voice_to_music")'),
+        dialogs_activity: ('RazFeaturePreferences.isEnabled("hide_new_chat_button")', 'RazFeaturePreferences.isEnabled("always_show_proxy")'),
         chat_activity: (
             'OPTION_COPY_MESSAGE_ID',
             'OPTION_DELETE_RETAINED_MESSAGE',
@@ -1310,7 +1453,7 @@ def main() -> int:
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
-        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
+        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")', 'SharedConfig.toggleChatBlur()', 'SharedConfig.chatBlurEnabled()'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -1338,6 +1481,11 @@ def main() -> int:
     print("  - Hide in-app update prompts")
     print("  - Hide Stories locally")
     print("  - Always show Downloads icon")
+    print("  - Hide bottom navigation bar")
+    print("  - Show profile ID and active datacenter")
+    print("  - Always show Proxy in overflow menu")
+    print("  - Show ordinary voice messages as Music")
+    print("  - Native Telegram glass blur toggle")
     print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
     print("  - Remove one retained deleted message locally")
     print("  - Clear all retained deleted messages locally")
