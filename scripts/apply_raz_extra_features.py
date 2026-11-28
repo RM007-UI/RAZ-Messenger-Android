@@ -686,6 +686,7 @@ import org.telegram.messenger.RazFeaturePreferences;
 import org.telegram.messenger.RazMessageArchive;
 import org.telegram.messenger.RazDeletedMessageTools;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.SharedConfig;
 
 public final class RazFeaturesDialog {
     private RazFeaturesDialog() {}
@@ -721,7 +722,8 @@ public final class RazFeaturesDialog {
                 "Hide bottom navigation bar",
                 "Show profile ID and active DC",
                 "Always show Proxy in overflow menu",
-                "Show ordinary voice messages as Music"
+                "Show ordinary voice messages as Music",
+                "Enable Telegram native glass blur"
         };
         final String[] keys = {
                 "hide_typing",
@@ -752,11 +754,14 @@ public final class RazFeaturesDialog {
                 "hide_bottom_bar",
                 "show_profile_id_dc",
                 "always_show_proxy",
-                "voice_to_music"
+                "voice_to_music",
+                "native_glass_blur"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
-            if ("show_deleted_messages".equals(keys[i])) {
+            if ("native_glass_blur".equals(keys[i])) {
+                checked[i] = SharedConfig.chatBlurEnabled();
+            } else if ("show_deleted_messages".equals(keys[i])) {
                 checked[i] = RazFeaturePreferences.shouldShowDeletedMessages();
             } else if ("show_deleted_private".equals(keys[i])
                     || "show_deleted_groups".equals(keys[i])
@@ -768,8 +773,13 @@ public final class RazFeaturesDialog {
         }
         new AlertDialog.Builder(context)
                 .setTitle("RAZ Features")
-                .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
-                        RazFeaturePreferences.setEnabled(keys[which], enabled))
+                .setMultiChoiceItems(labels, checked, (dialog, which, enabled) -> {
+                    if ("native_glass_blur".equals(keys[which])) {
+                        SharedConfig.toggleChatBlur();
+                    } else {
+                        RazFeaturePreferences.setEnabled(keys[which], enabled);
+                    }
+                })
                 .setPositiveButton("Done", null)
                 .setNeutralButton("Manage", (dialog, which) -> showManagement(context))
                 .setNegativeButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
@@ -1475,6 +1485,7 @@ def main() -> int:
     print("  - Show profile ID and active datacenter")
     print("  - Always show Proxy in overflow menu")
     print("  - Show ordinary voice messages as Music")
+    print("  - Native Telegram glass blur toggle")
     print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
     print("  - Remove one retained deleted message locally")
     print("  - Clear all retained deleted messages locally")
