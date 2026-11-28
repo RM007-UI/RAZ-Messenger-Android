@@ -435,6 +435,101 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
 }
 '''
 
+CALENDAR_SOURCE = r'''package org.telegram.messenger;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.chrono.HijrahDate;
+import java.time.temporal.ChronoField;
+import java.util.Calendar;
+
+public final class RazCalendarUtils {
+    private static final String[] JALALI_FA = {
+            "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+            "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
+    };
+    private static final String[] JALALI_EN = {
+            "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",
+            "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"
+    };
+    private static final String[] HIJRI_FA = {
+            "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول",
+            "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"
+    };
+    private static final String[] HIJRI_EN = {
+            "Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Awwal",
+            "Jumada al-Thani", "Rajab", "Shaban", "Ramadan", "Shawwal", "Dhul Qadah", "Dhul Hijjah"
+    };
+
+    private RazCalendarUtils() {}
+
+    public static String formatYearMonth(long epochSeconds, boolean alwaysShowYear, int mode) {
+        long millis = epochSeconds * 1000L;
+        boolean rtl = LocaleController.isRTL();
+        int year;
+        int month;
+        String monthName;
+        if (mode == 1) {
+            HijrahDate date = HijrahDate.from(
+                    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+            year = date.get(ChronoField.YEAR);
+            month = date.get(ChronoField.MONTH_OF_YEAR);
+            monthName = (rtl ? HIJRI_FA : HIJRI_EN)[month - 1];
+        } else if (mode == 2) {
+            Calendar calendar = Calendar.getInstance();
+            calendar.setTimeInMillis(millis);
+            int[] jalali = gregorianToJalali(
+                    calendar.get(Calendar.YEAR),
+                    calendar.get(Calendar.MONTH) + 1,
+                    calendar.get(Calendar.DAY_OF_MONTH));
+            year = jalali[0];
+            month = jalali[1];
+            monthName = (rtl ? JALALI_FA : JALALI_EN)[month - 1];
+        } else {
+            return null;
+        }
+
+        Calendar now = Calendar.getInstance();
+        if (mode == 1) {
+            HijrahDate current = HijrahDate.from(
+                    Instant.ofEpochMilli(now.getTimeInMillis()).atZone(ZoneId.systemDefault()));
+            if (!alwaysShowYear && year == current.get(ChronoField.YEAR)) return monthName;
+        } else {
+            int[] current = gregorianToJalali(
+                    now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH));
+            if (!alwaysShowYear && year == current[0]) return monthName;
+        }
+        return monthName + " " + year;
+    }
+
+    private static int[] gregorianToJalali(int gy, int gm, int gd) {
+        int[] gdm = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+        int gy2 = gm > 2 ? gy + 1 : gy;
+        int dayNo = 355666 + 365 * gy + (gy2 + 3) / 4
+                - (gy2 + 99) / 100 + (gy2 + 399) / 400 + gd + gdm[gm - 1];
+        int jy = -1595 + 33 * (dayNo / 12053);
+        dayNo %= 12053;
+        jy += 4 * (dayNo / 1461);
+        dayNo %= 1461;
+        if (dayNo > 365) {
+            jy += (dayNo - 1) / 365;
+            dayNo = (dayNo - 1) % 365;
+        }
+        int jm;
+        int jd;
+        if (dayNo < 186) {
+            jm = 1 + dayNo / 31;
+            jd = 1 + dayNo % 31;
+        } else {
+            jm = 7 + (dayNo - 186) / 30;
+            jd = 1 + (dayNo - 186) % 30;
+        }
+        return new int[]{jy, jm, jd};
+    }
+}
+'''
+
+
 DIALOG_SOURCE = r'''package org.telegram.ui;
 
 import android.app.AlertDialog;
@@ -533,6 +628,21 @@ public final class RazFeaturesDialog {
                     dialog.dismiss();
                 })
                 .setPositiveButton("Close", null)
+                .setNegativeButton("Calendar", (dialog, which) -> showCalendarControls(context))
+                .show();
+    }
+
+    private static void showCalendarControls(Context context) {
+        final String[] calendars = {"Gregorian", "Hijri", "Jalali"};
+        new AlertDialog.Builder(context)
+                .setTitle("Calendar")
+                .setSingleChoiceItems(calendars,
+                        Math.max(0, Math.min(2, RazFeaturePreferences.getInt("custom_calendar_mode", 0))),
+                        (dialog, which) -> {
+                            RazFeaturePreferences.setInt("custom_calendar_mode", which);
+                            dialog.dismiss();
+                        })
+                .setPositiveButton("Close", null)
                 .show();
     }
 }
@@ -572,6 +682,7 @@ def main() -> int:
 
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
+    write_new_file(messenger / "RazCalendarUtils.java", CALENDAR_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
 
     # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
@@ -743,6 +854,15 @@ def main() -> int:
 
                 ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;'''
     replace_once(messages_controller, edit_anchor, edit_replacement, "save previous message text on edit")
+
+    # Calendar selection: apply Jalali/Hijri conversion to the month/year heading formatter.
+    insert_at_method_start(locale_controller,
+            r'\\bformatYearMont\\s*\\(\\s*long\\s+\\w+\\s*,\\s*boolean\\s+\\w+\\s*\\)\\s*\\{',
+            '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) {
+            return RazCalendarUtils.formatYearMonth(date, alwaysShowYear, razCalendarMode);
+        }''',
+            "custom calendar month headers")
 
     # Hide Sponsored Ads: suppress the sponsored-message controller result locally.
     insert_at_method_start(messages_controller,
@@ -989,6 +1109,7 @@ def main() -> int:
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "', 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
         messenger / "RazMessageArchive.java": ('CREATE TABLE IF NOT EXISTS " + DELETED_TABLE', 'INSERT OR IGNORE INTO " + DELETED_TABLE', 'public static boolean isDeleted(', 'new LruCache<>(4096)'),
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
+        messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
@@ -1020,6 +1141,7 @@ def main() -> int:
     print("  - Hide in-app update prompts")
     print("  - Hide Stories locally")
     print("  - Always show Downloads icon")
+    print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
     return 0
 
 
