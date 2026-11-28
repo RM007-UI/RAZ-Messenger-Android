@@ -45,13 +45,6 @@ PREFERENCES_SOURCE = r'''package org.telegram.messenger;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import android.util.LruCache;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
-
 import org.telegram.tgnet.TLRPC;
 
 public final class RazFeaturePreferences {
