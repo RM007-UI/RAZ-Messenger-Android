@@ -345,6 +345,7 @@ def main() -> int:
     chat_activity = ui / "ChatActivity.java"
     chat_message_cell = ui / "Cells/ChatMessageCell.java"
     dialogs_activity = ui / "DialogsActivity.java"
+    features_dialog = ui / "RazFeaturesDialog.java"
 
     required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
@@ -642,7 +643,8 @@ def main() -> int:
 
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
-        settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());", "RazMessageArchive.show(context)"),
+        settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
+        features_dialog: ("RazMessageArchive.show(context)", "archive_deleted_messages", "save_edit_history"),
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
