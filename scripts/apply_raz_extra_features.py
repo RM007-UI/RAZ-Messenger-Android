@@ -329,7 +329,7 @@ def main() -> int:
 
     settings = ui / "SettingsActivity.java"
     messages_controller = messenger / "MessagesController.java"
-    stories_controller = messenger / "StoriesController.java"
+    stories_controller = ui / "Stories/StoriesController.java"
     locale_controller = messenger / "LocaleController.java"
     profile_activity = ui / "ProfileActivity.java"
     chat_activity = ui / "ChatActivity.java"
@@ -343,6 +343,11 @@ def main() -> int:
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
+
+    stories_source = stories_controller.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in stories_source:
+        insert_after_once(stories_controller, "package org.telegram.ui.Stories;",
+                "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "stories feature import")
 
     # Expose the feature controls in the actual RAZ Settings screen.
     settings_row_anchor = (
