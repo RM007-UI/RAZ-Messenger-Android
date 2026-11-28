@@ -103,7 +103,7 @@ public final class RazFeaturesDialog {
                 "Hide story view status",
                 "Hide online status",
                 "Hide phone number in profiles",
-                "Add copy-message-ID action"
+                "Show message ID beside timestamps and in the copy menu"
         };
         final String[] keys = {
                 "hide_typing",
@@ -148,8 +148,9 @@ def main() -> int:
     stories_controller = messenger / "StoriesController.java"
     profile_activity = ui / "ProfileActivity.java"
     chat_activity = ui / "ChatActivity.java"
+    chat_message_cell = ui / "Cells/ChatMessageCell.java"
 
-    required = (settings, messages_controller, stories_controller, profile_activity, chat_activity)
+    required = (settings, messages_controller, stories_controller, profile_activity, chat_activity, chat_message_cell)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -262,6 +263,27 @@ def main() -> int:
             }
             case OPTION_RETRY: {'''
     replace_once(chat_activity, option_handler_anchor, option_handler, "copy message ID handler")
+    # Show Message ID beside the native message timestamp as well as in the context menu.
+    cell_source = chat_message_cell.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in cell_source:
+        insert_after_once(chat_message_cell, "import org.telegram.messenger.R;",
+                "\nimport org.telegram.messenger.RazFeaturePreferences;", "message-cell feature import")
+    time_anchor = '''        } else {
+            currentTimeString = timeString;
+        }
+        if (currentMessageObject.isStakedDice()) {'''
+    time_replacement = '''        } else {
+            currentTimeString = timeString;
+        }
+        if (RazFeaturePreferences.isEnabled("show_message_id")
+                && messageObject.getId() > 0
+                && !messageObject.notime
+                && !messageObject.isSponsored()) {
+            currentTimeString = TextUtils.concat("ID ", messageObject.getId(), " ", currentTimeString);
+        }
+        if (currentMessageObject.isStakedDice()) {'''
+    replace_once(chat_message_cell, time_anchor, time_replacement, "message ID timestamp")
+
 
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
@@ -273,6 +295,7 @@ def main() -> int:
         stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")',),
         profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")',),
         chat_activity: ('OPTION_COPY_MESSAGE_ID', 'RazFeaturePreferences.isEnabled("show_message_id")'),
+        chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "',
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
