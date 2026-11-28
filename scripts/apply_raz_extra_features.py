@@ -265,6 +265,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 
 import org.telegram.messenger.RazFeaturePreferences;
+import org.telegram.messenger.RazMessageArchive;
 
 public final class RazFeaturesDialog {
     private RazFeaturesDialog() {}
@@ -280,7 +281,9 @@ public final class RazFeaturesDialog {
                 "Hide online status",
                 "Hide phone number in profiles",
                 "Show message ID beside timestamps and in the copy menu",
-                "Show seconds in message timestamps"
+                "Show seconds in message timestamps",
+                "Archive deleted text messages",
+                "Save previous text when messages are edited"
         };
         final String[] keys = {
                 "hide_typing",
@@ -291,7 +294,9 @@ public final class RazFeaturesDialog {
                 "hide_online",
                 "hide_phone",
                 "show_message_id",
-                "show_time_seconds"
+                "show_time_seconds",
+                "archive_deleted_messages",
+                "save_edit_history"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -302,6 +307,7 @@ public final class RazFeaturesDialog {
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
+                .setNeutralButton("Message archive", (dialog, which) -> RazMessageArchive.show(context))
                 .show();
     }
 }
@@ -335,6 +341,7 @@ def main() -> int:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
 
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
+    write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
 
     # Expose the feature controls in the actual RAZ Settings screen.
