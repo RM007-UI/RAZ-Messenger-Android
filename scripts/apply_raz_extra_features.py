@@ -720,7 +720,7 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("hide_pinned_messages")',
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
         ),
-        chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "'), 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
+        chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "', 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
