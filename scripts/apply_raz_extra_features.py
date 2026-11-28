@@ -45,6 +45,9 @@ PREFERENCES_SOURCE = r'''package org.telegram.messenger;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import android.util.LruCache;
+
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
@@ -73,32 +76,20 @@ public final class RazFeaturePreferences {
         }
     }
 
-    private static final String DELETED_MESSAGE_IDS = "deleted_message_ids";
-
     public static boolean shouldShowDeletedMessages() {
         SharedPreferences prefs = preferences();
         return prefs == null || prefs.getBoolean("show_deleted_messages", true);
     }
 
-    public static synchronized void markMessageDeleted(long dialogId, int messageId) {
-        if (dialogId == 0 || messageId == 0) return;
-        SharedPreferences prefs = preferences();
-        if (prefs == null) return;
-        Set<String> stored = prefs.getStringSet(DELETED_MESSAGE_IDS, Collections.emptySet());
-        HashSet<String> ids = new HashSet<>(stored);
-        ids.add(dialogId + ":" + messageId);
-        while (ids.size() > 5000) {
-            ids.remove(ids.iterator().next());
+    public static void markMessageDeleted(long dialogId, int messageId) {
+        if (dialogId != 0 && messageId != 0) {
+            RazMessageArchive.markDeleted(dialogId, messageId);
         }
-        prefs.edit().putStringSet(DELETED_MESSAGE_IDS, ids).apply();
     }
 
     public static boolean isMessageDeleted(long dialogId, int messageId) {
         if (!shouldShowDeletedMessages() || dialogId == 0 || messageId == 0) return false;
-        SharedPreferences prefs = preferences();
-        if (prefs == null) return false;
-        Set<String> ids = prefs.getStringSet(DELETED_MESSAGE_IDS, Collections.emptySet());
-        return ids.contains(dialogId + ":" + messageId);
+        return RazMessageArchive.isDeleted(dialogId, messageId);
     }
 
     public static boolean shouldHideReadReceipt(long dialogId, MessagesController controller) {
@@ -125,19 +116,30 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.database.sqlite.SQLiteStatement;
 import android.text.TextUtils;
+import android.content.SharedPreferences;
+import android.util.LruCache;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.telegram.tgnet.TLRPC;
 
 public final class RazMessageArchive extends SQLiteOpenHelper {
     private static final String DB_NAME = "raz_message_archive.db";
     private static final String TABLE = "archive";
+    private static final String DELETED_TABLE = "deleted_messages";
+    private static final String LEGACY_PREFS = "raz_native_features";
+    private static final String LEGACY_DELETED_IDS = "deleted_message_ids";
+    private static final LruCache<String, Boolean> DELETED_CACHE = new LruCache<>(4096);
+    private static volatile boolean legacyDeletedIdsMigrated;
     private static volatile RazMessageArchive instance;
 
     private RazMessageArchive(Context context) {
-        super(context.getApplicationContext(), DB_NAME, null, 2);
+        super(context.getApplicationContext(), DB_NAME, null, 3);
     }
 
     private static synchronized RazMessageArchive instance(Context context) {
@@ -158,12 +160,114 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
                 "message_date INTEGER NOT NULL, " +
                 "saved_at INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX archive_message_idx ON " + TABLE + "(dialog_id, message_id)");
+        createDeletedMessagesTable(db);
+    }
+
+    private static void createDeletedMessagesTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + DELETED_TABLE + " (" +
+                "dialog_id INTEGER NOT NULL, " +
+                "message_id INTEGER NOT NULL, " +
+                "PRIMARY KEY(dialog_id, message_id))");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
             db.delete(TABLE, "kind=?", new String[]{"Deleted"});
+        }
+        if (oldVersion < 3) {
+            createDeletedMessagesTable(db);
+        }
+    }
+
+    private static String deletedKey(long dialogId, int messageId) {
+        return dialogId + ":" + messageId;
+    }
+
+    private void migrateLegacyDeletedIds(SQLiteDatabase db) {
+        if (legacyDeletedIdsMigrated) return;
+        synchronized (RazMessageArchive.class) {
+            if (legacyDeletedIdsMigrated) return;
+            Context context = ApplicationLoader.applicationContext;
+            if (context == null) return;
+
+            SharedPreferences prefs = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE);
+            Set<String> stored = prefs.getStringSet(LEGACY_DELETED_IDS, Collections.emptySet());
+            if (stored != null && !stored.isEmpty()) {
+                HashSet<String> legacyIds = new HashSet<>(stored);
+                SQLiteStatement insert = db.compileStatement(
+                        "INSERT OR IGNORE INTO " + DELETED_TABLE + "(dialog_id, message_id) VALUES(?, ?)");
+                db.beginTransaction();
+                try {
+                    for (String value : legacyIds) {
+                        if (value == null) continue;
+                        int separator = value.lastIndexOf(':');
+                        if (separator <= 0 || separator >= value.length() - 1) continue;
+                        try {
+                            long dialogId = Long.parseLong(value.substring(0, separator));
+                            int messageId = Integer.parseInt(value.substring(separator + 1));
+                            if (dialogId == 0 || messageId == 0) continue;
+                            insert.clearBindings();
+                            insert.bindLong(1, dialogId);
+                            insert.bindLong(2, messageId);
+                            insert.executeInsert();
+                            DELETED_CACHE.put(deletedKey(dialogId, messageId), true);
+                        } catch (NumberFormatException ignored) {
+                            // Skip malformed legacy entries; keep valid message IDs.
+                        }
+                    }
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                    insert.close();
+                }
+                // Remove old preferences only after the SQL transaction committed.
+                prefs.edit().remove(LEGACY_DELETED_IDS).apply();
+            }
+            legacyDeletedIdsMigrated = true;
+        }
+    }
+
+    public static void markDeleted(long dialogId, int messageId) {
+        if (dialogId == 0 || messageId == 0) return;
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return;
+        try {
+            SQLiteDatabase db = archive.getWritableDatabase();
+            archive.migrateLegacyDeletedIds(db);
+            ContentValues values = new ContentValues();
+            values.put("dialog_id", dialogId);
+            values.put("message_id", messageId);
+            db.insertWithOnConflict(DELETED_TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE);
+            DELETED_CACHE.put(deletedKey(dialogId, messageId), true);
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+    }
+
+    public static boolean isDeleted(long dialogId, int messageId) {
+        if (dialogId == 0 || messageId == 0) return false;
+        String key = deletedKey(dialogId, messageId);
+        Boolean cached = DELETED_CACHE.get(key);
+        if (cached != null) return cached;
+
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return false;
+        Cursor cursor = null;
+        try {
+            SQLiteDatabase db = archive.getReadableDatabase();
+            archive.migrateLegacyDeletedIds(db);
+            cursor = db.rawQuery(
+                    "SELECT 1 FROM " + DELETED_TABLE + " WHERE dialog_id=? AND message_id=? LIMIT 1",
+                    new String[]{String.valueOf(dialogId), String.valueOf(messageId)});
+            boolean deleted = cursor.moveToFirst();
+            DELETED_CACHE.put(key, deleted);
+            return deleted;
+        } catch (Throwable error) {
+            FileLog.e(error);
+            return false;
+        } finally {
+            if (cursor != null) cursor.close();
         }
     }
 
@@ -721,6 +825,7 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
         ),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "', 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
+        messenger / "RazMessageArchive.java": ('CREATE TABLE IF NOT EXISTS " + DELETED_TABLE', 'INSERT OR IGNORE INTO " + DELETED_TABLE', 'public static boolean isDeleted(', 'new LruCache<>(4096)'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -738,6 +843,8 @@ def main() -> int:
     print("  - Copy and display Message ID")
     print("  - Show seconds in message timestamps")
     print("  - Keep deleted messages inline and mark them Deleted")
+    print("  - Store deleted-message IDs in SQLite without an artificial row cap")
+    print("  - Migrate existing deleted-message IDs from SharedPreferences")
     return 0
 
 
