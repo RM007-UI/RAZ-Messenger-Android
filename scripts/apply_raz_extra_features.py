@@ -40,6 +40,18 @@ def write_new_file(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
+def insert_at_method_start(path: Path, signature_pattern: str, body: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    if body.strip() in source:
+        return
+    matches = list(re.finditer(signature_pattern, source, re.MULTILINE))
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected exactly one method entry for {label}; found {len(matches)} in {path}")
+    match = matches[0]
+    source = source[:match.end()] + "\n" + body + "\n" + source[match.end():]
+    path.write_text(source, encoding="utf-8")
+
+
 PREFERENCES_SOURCE = r'''package org.telegram.messenger;
 
 import android.content.Context;
@@ -67,6 +79,20 @@ public final class RazFeaturePreferences {
         if (prefs != null) {
             prefs.edit().putBoolean(key, enabled).apply();
         }
+    }
+
+    public static int getInt(String key, int defaultValue) {
+        SharedPreferences prefs = preferences();
+        return prefs == null ? defaultValue : prefs.getInt(key, defaultValue);
+    }
+
+    public static void setInt(String key, int value) {
+        SharedPreferences prefs = preferences();
+        if (prefs != null) prefs.edit().putInt(key, value).apply();
+    }
+
+    public static int getDownloadSpeedMode() {
+        return Math.max(0, Math.min(2, getInt("download_speed_mode", 0)));
     }
 
     public static boolean shouldShowDeletedMessages() {
@@ -301,7 +327,6 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
             values.put("message_date", message.date);
             values.put("saved_at", System.currentTimeMillis());
             db.insert(TABLE, null, values);
-            db.execSQL("DELETE FROM " + TABLE + " WHERE _id NOT IN (SELECT _id FROM " + TABLE + " ORDER BY _id DESC LIMIT 5000)");
         } catch (Throwable error) {
             FileLog.e(error);
         }
@@ -419,7 +444,13 @@ public final class RazFeaturesDialog {
                 "Hide new-chat button",
                 "Disable channel swipe-back",
                 "Disable profile swipe-back",
-                "Disable number rounding"
+                "Disable number rounding",
+                "Boost uploads",
+                "Hide sponsored messages",
+                "Hide proxy sponsor",
+                "Hide in-app update prompt",
+                "Hide Stories locally",
+                "Always show Downloads"
         };
         final String[] keys = {
                 "hide_typing",
@@ -437,7 +468,13 @@ public final class RazFeaturesDialog {
                 "hide_new_chat_button",
                 "disable_channel_swipe",
                 "disable_profile_swipe",
-                "disable_number_rounding"
+                "disable_number_rounding",
+                "upload_speed_boost",
+                "hide_sponsored_ads",
+                "hide_proxy_sponsor",
+                "hide_update_app",
+                "hide_stories",
+                "always_show_downloads"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -446,11 +483,24 @@ public final class RazFeaturesDialog {
                     : RazFeaturePreferences.isEnabled(keys[i]);
         }
         new AlertDialog.Builder(context)
-                .setTitle("RAZ Privacy Controls")
+                .setTitle("RAZ Features")
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
-                .setNeutralButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
+                .setNeutralButton("Speed", (dialog, which) -> showSpeedControls(context))
+                .setNegativeButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
+                .show();
+    }
+
+    private static void showSpeedControls(Context context) {
+        final String[] modes = {"Off", "Fast", "Ultra"};
+        new AlertDialog.Builder(context)
+                .setTitle("Download speed boost")
+                .setSingleChoiceItems(modes, RazFeaturePreferences.getDownloadSpeedMode(), (dialog, which) -> {
+                    RazFeaturePreferences.setInt("download_speed_mode", which);
+                    dialog.dismiss();
+                })
+                .setPositiveButton("Close", null)
                 .show();
     }
 }
@@ -479,8 +529,11 @@ def main() -> int:
     chat_message_cell = ui / "Cells/ChatMessageCell.java"
     dialogs_activity = ui / "DialogsActivity.java"
     features_dialog = ui / "RazFeaturesDialog.java"
+    file_load_operation = messenger / "FileLoadOperation.java"
+    file_upload_operation = messenger / "FileUploadOperation.java"
+    shared_config = messenger / "SharedConfig.java"
 
-    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, file_load_operation, file_upload_operation, shared_config)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -488,6 +541,42 @@ def main() -> int:
     write_new_file(messenger / "RazFeaturePreferences.java", PREFERENCES_SOURCE)
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
+
+    # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
+    # bounded request counts for normal file transfers.
+    insert_after_once(file_load_operation, "package org.telegram.messenger;",
+            "\\n\\nimport org.telegram.messenger.RazFeaturePreferences;", "download speed preference import")
+    download_boost_body = '''        int razDownloadMode = RazFeaturePreferences.getDownloadSpeedMode();
+        if (razDownloadMode > 0 && !forceSmallChunk) {
+            int razChunkSize = razDownloadMode == 2 ? 1024 * 1024 : 1024 * 512;
+            downloadChunkSizeBig = razChunkSize;
+            maxDownloadRequests = razDownloadMode == 2 ? 12 : 8;
+            maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8;
+            maxCdnParts = (int) ((1024L * 1024L * 2000L) / razChunkSize);
+            return;
+        }'''
+    insert_at_method_start(file_load_operation, r'\\bvoid\\s+updateParams\\s*\\(\\s*\\)\\s*\\{',
+            download_boost_body, "download speed boost")
+
+    # Upload boost: only change chunk/connection values before the read buffer is allocated.
+    upload_boost_body = '''        if (RazFeaturePreferences.isEnabled("upload_speed_boost") && readBuffer == null) {
+            final int razChunkBytes = 256 * 1024;
+            if (uploadChunkSize >= 64 * 1024 && uploadChunkSize < razChunkBytes) {
+                uploadChunkSize = razChunkBytes;
+                int razTargetRequests = Math.max(1, 8192 / (razChunkBytes / 1024));
+                maxRequestsCount = maxRequestsCount > 0
+                        ? Math.min(maxRequestsCount, razTargetRequests)
+                        : razTargetRequests;
+            }
+            int razMaxConnections = uploadRequestsPerConnection != null
+                    ? Math.min(8, uploadRequestsPerConnection.length) : 4;
+            if (uploadConnectionsCount < razMaxConnections) {
+                uploadConnectionsCount = razMaxConnections;
+            }
+        }'''
+    insert_at_method_start(file_upload_operation,
+            r'\\bvoid\\s+calcTotalPartsCount\\s*\\(\\s*\\)\\s*\\{',
+            upload_boost_body, "upload speed boost")
 
     dialogs_source = dialogs_activity.read_text(encoding="utf-8")
     if "import org.telegram.messenger.RazFeaturePreferences;" not in dialogs_source:
@@ -614,6 +703,45 @@ def main() -> int:
 
                 ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;'''
     replace_once(messages_controller, edit_anchor, edit_replacement, "save previous message text on edit")
+
+    # Hide Sponsored Ads: suppress the sponsored-message controller result locally.
+    insert_at_method_start(messages_controller,
+            r"\\bgetSponsoredMessages\\s*\\(\\s*long\\s+\\w+\\s*\\)\\s*\\{",
+            '        if (RazFeaturePreferences.isEnabled("hide_sponsored_ads")) return null;',
+            "hide sponsored messages")
+
+    # Hide Proxy Sponsor: remove the cached proxy-promo record and skip its refresh while enabled.
+    insert_at_method_start(messages_controller,
+            r"\\bcheckPromoInfoInternal\\s*\\(\\s*boolean\\s+\\w+\\s*\\)\\s*\\{",
+            '''        if (RazFeaturePreferences.isEnabled("hide_proxy_sponsor")) {
+            getGlobalMainSettings().edit()
+                    .remove("proxy_dialog")
+                    .remove("proxyDialogAddress")
+                    .remove("nextPromoInfoCheckTime")
+                    .apply();
+            return;
+        }''',
+            "hide proxy sponsor")
+
+    # Hide app-update prompts without altering Telegram Premium or server-side access flags.
+    insert_at_method_start(shared_config,
+            r"\\bisAppUpdateAvailable\\s*\\(\\s*\\)\\s*\\{",
+            '        if (RazFeaturePreferences.isEnabled("hide_update_app")) return false;',
+            "hide app update prompt")
+
+    # Hide Stories in the chat list locally; this does not delete other users' stories.
+    insert_at_method_start(stories_controller,
+            r"\\bhasStoriesForDialog\\s*\\(\\s*long\\s+\\w+\\s*\\)\\s*\\{",
+            '        if (RazFeaturePreferences.isEnabled("hide_stories")) return false;',
+            "hide stories locally")
+
+    # Always Show Downloads: force the native visibility flag before Telegram calculates the toolbar.
+    insert_at_method_start(dialogs_activity,
+            r"\\bcheckUi_itemDownloadsVisibility\\s*\\(\\s*\\)\\s*\\{",
+            '''        if (RazFeaturePreferences.isEnabled("always_show_downloads")) {
+            downloadsItemVisible = true;
+        }''',
+            "always show downloads")
 
     # Hide Online: route the app's active-status transition through its existing offline branch.
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
@@ -819,6 +947,10 @@ def main() -> int:
         ),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "', 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
         messenger / "RazMessageArchive.java": ('CREATE TABLE IF NOT EXISTS " + DELETED_TABLE', 'INSERT OR IGNORE INTO " + DELETED_TABLE', 'public static boolean isDeleted(', 'new LruCache<>(4096)'),
+        file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
+        file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
+        shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
+    }
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -838,6 +970,13 @@ def main() -> int:
     print("  - Keep deleted messages inline and mark them Deleted")
     print("  - Store deleted-message IDs in SQLite without an artificial row cap")
     print("  - Migrate existing deleted-message IDs from SharedPreferences")
+    print("  - Unlimited edit-history retention")
+    print("  - Download speed modes (Off / Fast / Ultra)")
+    print("  - Bounded upload speed boost")
+    print("  - Hide sponsored messages and proxy sponsor")
+    print("  - Hide in-app update prompts")
+    print("  - Hide Stories locally")
+    print("  - Always show Downloads icon")
     return 0
 
 
