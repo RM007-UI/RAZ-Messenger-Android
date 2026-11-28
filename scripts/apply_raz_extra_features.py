@@ -45,6 +45,8 @@ PREFERENCES_SOURCE = r'''package org.telegram.messenger;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.telegram.tgnet.TLRPC;
+
 public final class RazFeaturePreferences {
     private static final String PREFS = "raz_native_features";
 
@@ -94,6 +96,8 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.text.TextUtils;
 
 import java.util.ArrayList;
+
+import org.telegram.tgnet.TLRPC;
 
 public final class RazMessageArchive extends SQLiteOpenHelper {
     private static final String DB_NAME = "raz_message_archive.db";
