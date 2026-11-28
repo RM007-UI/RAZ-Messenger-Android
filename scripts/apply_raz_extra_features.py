@@ -1540,7 +1540,7 @@ def main() -> int:
         messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendMedia'),
         connections_manager: ('RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object)',),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
-        file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
+        file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
     }
     for file_path, needles in checks.items():
