@@ -677,6 +677,85 @@ public final class RazDeletedMessageTools {
 }
 '''
 
+MARK_READ_AFTER_SEND_SOURCE = r'''package org.telegram.messenger;
+
+import org.telegram.SQLite.SQLiteCursor;
+import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLRPC;
+
+import java.lang.reflect.Field;
+
+public final class RazMarkReadAfterSend {
+    private RazMarkReadAfterSend() {}
+
+    public static void onOutgoingRequest(int account, TLObject request) {
+        if (request == null || !RazFeaturePreferences.isEnabled("mark_read_after_send")) return;
+        String name = request.getClass().getSimpleName();
+        if (!("TL_messages_sendMessage".equals(name)
+                || "TL_messages_sendMedia".equals(name)
+                || "TL_messages_sendMultiMedia".equals(name)
+                || "TL_messages_sendInlineBotResult".equals(name))) {
+            return;
+        }
+
+        TLRPC.InputPeer peer = null;
+        try {
+            Field field = request.getClass().getField("peer");
+            Object value = field.get(request);
+            if (value instanceof TLRPC.InputPeer) {
+                peer = (TLRPC.InputPeer) value;
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+        if (peer == null) return;
+
+        final long dialogId;
+        if (peer.user_id != 0) {
+            dialogId = peer.user_id;
+        } else if (peer.chat_id != 0) {
+            dialogId = -peer.chat_id;
+        } else if (peer.channel_id != 0) {
+            dialogId = -peer.channel_id;
+        } else {
+            return;
+        }
+
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (storage == null || storage.getStorageQueue() == null) return;
+        storage.getStorageQueue().postRunnable(() -> {
+            SQLiteCursor cursor = null;
+            int maxId = 0;
+            try {
+                cursor = storage.getDatabase().queryFinalized(
+                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId);
+                if (cursor != null && cursor.next()) {
+                    maxId = cursor.intValue(0);
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                if (cursor != null) {
+                    try { cursor.dispose(); } catch (Throwable ignored) {}
+                }
+            }
+            if (maxId > 0) {
+                final int readThrough = maxId;
+                AndroidUtilities.runOnUIThread(() -> {
+                    try {
+                        MessagesController.getInstance(account).markDialogAsRead(
+                                dialogId, readThrough, readThrough, 0, false, 0, 0, true, 0);
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    }
+                });
+            }
+        });
+    }
+}
+'''
+
+
 DIALOG_SOURCE = r'''package org.telegram.ui;
 
 import android.app.AlertDialog;
@@ -723,7 +802,8 @@ public final class RazFeaturesDialog {
                 "Show profile ID and active DC",
                 "Always show Proxy in overflow menu",
                 "Show ordinary voice messages as Music",
-                "Enable Telegram native glass blur"
+                "Enable Telegram native glass blur",
+                "Mark previous messages read after sending"
         };
         final String[] keys = {
                 "hide_typing",
@@ -755,7 +835,8 @@ public final class RazFeaturesDialog {
                 "show_profile_id_dc",
                 "always_show_proxy",
                 "voice_to_music",
-                "native_glass_blur"
+                "native_glass_blur",
+                "mark_read_after_send"
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -869,8 +950,9 @@ def main() -> int:
     shared_config = messenger / "SharedConfig.java"
     main_tabs_activity = ui / "MainTabsActivity.java"
     message_object = messenger / "MessageObject.java"
+    connections_manager = java / "org/telegram/tgnet/ConnectionsManager.java"
 
-    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, file_load_operation, file_upload_operation, shared_config, main_tabs_activity, message_object)
+    required = (settings, messages_controller, stories_controller, locale_controller, profile_activity, chat_activity, chat_message_cell, dialogs_activity, file_load_operation, file_upload_operation, shared_config, main_tabs_activity, message_object, connections_manager)
     missing = [str(path.relative_to(upstream)) for path in required if not path.is_file()]
     if missing:
         raise SystemExit("Unexpected Telegram source layout; missing: " + ", ".join(missing))
@@ -879,6 +961,7 @@ def main() -> int:
     write_new_file(messenger / "RazMessageArchive.java", ARCHIVE_SOURCE)
     write_new_file(messenger / "RazCalendarUtils.java", CALENDAR_SOURCE)
     write_new_file(messenger / "RazDeletedMessageTools.java", DELETED_TOOLS_SOURCE)
+    write_new_file(messenger / "RazMarkReadAfterSend.java", MARK_READ_AFTER_SEND_SOURCE)
     write_new_file(ui / "RazFeaturesDialog.java", DIALOG_SOURCE)
 
     # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
@@ -1160,6 +1243,16 @@ def main() -> int:
                     || proxyEnabled && !TextUtils.isEmpty(proxyAddress)
                     || getMessagesController().blockedCountry && !SharedConfig.proxyList.isEmpty();'''
     replace_once(dialogs_activity, proxy_anchor, proxy_replacement, "always show Proxy menu item")
+
+    # Mark Read After Send: process only outgoing message/media RPCs and read the prior local history.
+    if "import org.telegram.messenger.RazMarkReadAfterSend;" not in connections_manager.read_text(encoding="utf-8"):
+        insert_after_once(connections_manager, "import org.telegram.messenger.R;",
+                "\nimport org.telegram.messenger.RazMarkReadAfterSend;", "mark-read feature import")
+    insert_at_method_start(
+            connections_manager,
+            r'\bprivate\s+void\s+sendRequestInternal\s*\([^)]*\)\s*\{',
+            "        RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object);",
+            "mark previous messages as read after sending")
 
     # Hide Online: route the app's active-status transition through its existing offline branch.
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
@@ -1451,6 +1544,8 @@ def main() -> int:
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
+        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendMedia'),
+        connections_manager: ('RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object)',),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")', 'SharedConfig.toggleChatBlur()', 'SharedConfig.chatBlurEnabled()'),
@@ -1486,6 +1581,7 @@ def main() -> int:
     print("  - Always show Proxy in overflow menu")
     print("  - Show ordinary voice messages as Music")
     print("  - Native Telegram glass blur toggle")
+    print("  - Mark previous messages as read after sending")
     print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
     print("  - Remove one retained deleted message locally")
     print("  - Clear all retained deleted messages locally")
