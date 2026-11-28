@@ -220,7 +220,7 @@ def main() -> int:
     # Hide Phone: mask the profile value and block the local phone-row action.
     profile_import_anchor = "import org.telegram.messenger.R;"
     insert_after_once(profile_activity, profile_import_anchor,
-            "\\nimport org.telegram.messenger.RazFeaturePreferences;", "profile feature import")
+            "\nimport org.telegram.messenger.RazFeaturePreferences;", "profile feature import")
     phone_click_anchor = '''        } else if (position == phoneRow || position == numberRow) {
             if (editRow(view, position)) return true;'''
     phone_click_replacement = '''        } else if (position == phoneRow || position == numberRow) {
@@ -240,7 +240,7 @@ def main() -> int:
     chat_source = chat_activity.read_text(encoding="utf-8")
     if "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
         insert_after_once(chat_activity, chat_import_anchor,
-                "\\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
+                "\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
 
     option_anchor = "    public final static int OPTION_SEND_MONEY = 117;"
     option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
