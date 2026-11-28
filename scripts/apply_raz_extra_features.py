@@ -857,7 +857,7 @@ def main() -> int:
 
     # Calendar selection: apply Jalali/Hijri conversion to the month/year heading formatter.
     insert_at_method_start(locale_controller,
-            r'\\bformatYearMont\\s*\\(\\s*long\\s+\\w+\\s*,\\s*boolean\\s+\\w+\\s*\\)\\s*\\{',
+            r'\bformatYearMont\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
             '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
         if (razCalendarMode != 0) {
             return RazCalendarUtils.formatYearMonth(date, alwaysShowYear, razCalendarMode);
