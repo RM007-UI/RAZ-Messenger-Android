@@ -545,7 +545,7 @@ def main() -> int:
     # Download boost: preserve Telegram's forced-small-chunk path and only use moderate,
     # bounded request counts for normal file transfers.
     insert_after_once(file_load_operation, "package org.telegram.messenger;",
-            "\\n\\nimport org.telegram.messenger.RazFeaturePreferences;", "download speed preference import")
+            "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "download speed preference import")
     download_boost_body = '''        int razDownloadMode = RazFeaturePreferences.getDownloadSpeedMode();
         if (razDownloadMode > 0 && !forceSmallChunk) {
             int razChunkSize = razDownloadMode == 2 ? 1024 * 1024 : 1024 * 512;
@@ -555,7 +555,7 @@ def main() -> int:
             maxCdnParts = (int) ((1024L * 1024L * 2000L) / razChunkSize);
             return;
         }'''
-    insert_at_method_start(file_load_operation, r'\\bvoid\\s+updateParams\\s*\\(\\s*\\)\\s*\\{',
+    insert_at_method_start(file_load_operation, r'\bvoid\s+updateParams\s*\(\s*\)\s*\{',
             download_boost_body, "download speed boost")
 
     # Upload boost: only change chunk/connection values before the read buffer is allocated.
@@ -575,7 +575,7 @@ def main() -> int:
             }
         }'''
     insert_at_method_start(file_upload_operation,
-            r'\\bvoid\\s+calcTotalPartsCount\\s*\\(\\s*\\)\\s*\\{',
+            r'\bvoid\s+calcTotalPartsCount\s*\(\s*\)\s*\{',
             upload_boost_body, "upload speed boost")
 
     dialogs_source = dialogs_activity.read_text(encoding="utf-8")
@@ -706,13 +706,13 @@ def main() -> int:
 
     # Hide Sponsored Ads: suppress the sponsored-message controller result locally.
     insert_at_method_start(messages_controller,
-            r"\\bgetSponsoredMessages\\s*\\(\\s*long\\s+\\w+\\s*\\)\\s*\\{",
+            r"\bgetSponsoredMessages\s*\(\s*long\s+\w+\s*\)\s*\{",
             '        if (RazFeaturePreferences.isEnabled("hide_sponsored_ads")) return null;',
             "hide sponsored messages")
 
     # Hide Proxy Sponsor: remove the cached proxy-promo record and skip its refresh while enabled.
     insert_at_method_start(messages_controller,
-            r"\\bcheckPromoInfoInternal\\s*\\(\\s*boolean\\s+\\w+\\s*\\)\\s*\\{",
+            r"\bcheckPromoInfoInternal\s*\(\s*boolean\s+\w+\s*\)\s*\{",
             '''        if (RazFeaturePreferences.isEnabled("hide_proxy_sponsor")) {
             getGlobalMainSettings().edit()
                     .remove("proxy_dialog")
@@ -725,19 +725,19 @@ def main() -> int:
 
     # Hide app-update prompts without altering Telegram Premium or server-side access flags.
     insert_at_method_start(shared_config,
-            r"\\bisAppUpdateAvailable\\s*\\(\\s*\\)\\s*\\{",
+            r"\bisAppUpdateAvailable\s*\(\s*\)\s*\{",
             '        if (RazFeaturePreferences.isEnabled("hide_update_app")) return false;',
             "hide app update prompt")
 
     # Hide Stories in the chat list locally; this does not delete other users' stories.
     insert_at_method_start(stories_controller,
-            r"\\bhasStoriesForDialog\\s*\\(\\s*long\\s+\\w+\\s*\\)\\s*\\{",
+            r"\bhasStoriesForDialog\s*\(\s*long\s+\w+\s*\)\s*\{",
             '        if (RazFeaturePreferences.isEnabled("hide_stories")) return false;',
             "hide stories locally")
 
     # Always Show Downloads: force the native visibility flag before Telegram calculates the toolbar.
     insert_at_method_start(dialogs_activity,
-            r"\\bcheckUi_itemDownloadsVisibility\\s*\\(\\s*\\)\\s*\\{",
+            r"\bcheckUi_itemDownloadsVisibility\s*\(\s*\)\s*\{",
             '''        if (RazFeaturePreferences.isEnabled("always_show_downloads")) {
             downloadsItemVisible = true;
         }''',
