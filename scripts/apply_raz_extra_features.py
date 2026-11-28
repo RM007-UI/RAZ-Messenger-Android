@@ -319,8 +319,8 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
         ),
-        stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'RazFeaturePreferences.isEnabled("hide_story_views")'),
-        locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")',)
+        stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'TL_stories_incrementStoryViews'),
+        locale_controller: ('RazFeaturePreferences.isEnabled("show_time_seconds")',),
         profile_activity: ('RazFeaturePreferences.isEnabled("hide_phone")',),
         chat_activity: ('OPTION_COPY_MESSAGE_ID', 'RazFeaturePreferences.isEnabled("show_message_id")'),
         chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "',
