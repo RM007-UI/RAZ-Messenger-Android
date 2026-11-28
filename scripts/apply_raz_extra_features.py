@@ -45,6 +45,10 @@ PREFERENCES_SOURCE = r'''package org.telegram.messenger;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
 import org.telegram.tgnet.TLRPC;
 
 public final class RazFeaturePreferences {
@@ -67,6 +71,34 @@ public final class RazFeaturePreferences {
         if (prefs != null) {
             prefs.edit().putBoolean(key, enabled).apply();
         }
+    }
+
+    private static final String DELETED_MESSAGE_IDS = "deleted_message_ids";
+
+    public static boolean shouldShowDeletedMessages() {
+        SharedPreferences prefs = preferences();
+        return prefs == null || prefs.getBoolean("show_deleted_messages", true);
+    }
+
+    public static synchronized void markMessageDeleted(long dialogId, int messageId) {
+        if (dialogId == 0 || messageId == 0) return;
+        SharedPreferences prefs = preferences();
+        if (prefs == null) return;
+        Set<String> stored = prefs.getStringSet(DELETED_MESSAGE_IDS, Collections.emptySet());
+        HashSet<String> ids = new HashSet<>(stored);
+        ids.add(dialogId + ":" + messageId);
+        while (ids.size() > 5000) {
+            ids.remove(ids.iterator().next());
+        }
+        prefs.edit().putStringSet(DELETED_MESSAGE_IDS, ids).apply();
+    }
+
+    public static boolean isMessageDeleted(long dialogId, int messageId) {
+        if (!shouldShowDeletedMessages() || dialogId == 0 || messageId == 0) return false;
+        SharedPreferences prefs = preferences();
+        if (prefs == null) return false;
+        Set<String> ids = prefs.getStringSet(DELETED_MESSAGE_IDS, Collections.emptySet());
+        return ids.contains(dialogId + ":" + messageId);
     }
 
     public static boolean shouldHideReadReceipt(long dialogId, MessagesController controller) {
@@ -105,7 +137,7 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
     private static volatile RazMessageArchive instance;
 
     private RazMessageArchive(Context context) {
-        super(context.getApplicationContext(), DB_NAME, null, 1);
+        super(context.getApplicationContext(), DB_NAME, null, 2);
     }
 
     private static synchronized RazMessageArchive instance(Context context) {
@@ -130,11 +162,9 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Preserve user archives; future schema changes must use explicit migrations.
-    }
-
-    public static void saveDeleted(TLRPC.Message message) {
-        save(message, "Deleted");
+        if (oldVersion < 2) {
+            db.delete(TABLE, "kind=?", new String[]{"Deleted"});
+        }
     }
 
     public static void savePreviousEdit(TLRPC.Message message) {
@@ -187,7 +217,7 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
         ArrayList<Entry> entries = new ArrayList<>();
         try {
             Cursor cursor = archive.getReadableDatabase().rawQuery(
-                    "SELECT dialog_id,message_id,kind,content,message_date FROM " + TABLE + " ORDER BY _id DESC LIMIT 100",
+                    "SELECT dialog_id,message_id,kind,content,message_date FROM " + TABLE + " WHERE kind='Previous edit' ORDER BY _id DESC LIMIT 100",
                     null);
             try {
                 while (cursor.moveToNext()) {
@@ -208,8 +238,8 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
 
         if (entries.isEmpty()) {
             new AlertDialog.Builder(context)
-                    .setTitle("RAZ Message Archive")
-                    .setMessage("No archived text messages yet.")
+                    .setTitle("RAZ Edit History")
+                    .setMessage("No saved edit history yet.")
                     .setPositiveButton("Close", null)
                     .show();
             return;
@@ -224,9 +254,9 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
         }
 
         new AlertDialog.Builder(context)
-                .setTitle("RAZ Message Archive")
+                .setTitle("RAZ Edit History")
                 .setItems(labels, (dialog, which) -> showEntry(context, entries.get(which)))
-                .setPositiveButton("Clear archive", (dialog, which) -> {
+                .setPositiveButton("Clear edit history", (dialog, which) -> {
                     try {
                         archive.getWritableDatabase().delete(TABLE, null, null);
                     } catch (Throwable error) {
@@ -286,7 +316,7 @@ public final class RazFeaturesDialog {
                 "Hide phone number in profiles",
                 "Show message ID beside timestamps and in the copy menu",
                 "Show seconds in message timestamps",
-                "Archive deleted text messages",
+                "Keep deleted messages in chat and show Deleted label",
                 "Save previous text when messages are edited",
                 "Hide pinned-message banner",
                 "Hide new-chat button",
@@ -304,7 +334,7 @@ public final class RazFeaturesDialog {
                 "hide_phone",
                 "show_message_id",
                 "show_time_seconds",
-                "archive_deleted_messages",
+                "show_deleted_messages",
                 "save_edit_history",
                 "hide_pinned_messages",
                 "hide_new_chat_button",
@@ -314,14 +344,16 @@ public final class RazFeaturesDialog {
         };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
-            checked[i] = RazFeaturePreferences.isEnabled(keys[i]);
+            checked[i] = "show_deleted_messages".equals(keys[i])
+                    ? RazFeaturePreferences.shouldShowDeletedMessages()
+                    : RazFeaturePreferences.isEnabled(keys[i]);
         }
         new AlertDialog.Builder(context)
                 .setTitle("RAZ Privacy Controls")
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
-                .setNeutralButton("Message archive", (dialog, which) -> RazMessageArchive.show(context))
+                .setNeutralButton("Edit history", (dialog, which) -> RazMessageArchive.show(context))
                 .show();
     }
 }
@@ -418,13 +450,22 @@ def main() -> int:
                 if (deletedMessages == null) {'''
     delete_plain_replacement = '''            } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
-                if (RazFeaturePreferences.isEnabled("archive_deleted_messages") && update.messages != null) {
-                    for (int messageId : update.messages) {
+                if (RazFeaturePreferences.shouldShowDeletedMessages() && update.messages != null) {
+                    for (int messageId : new ArrayList<>(update.messages)) {
                         MessageObject existing = dialogMessagesByIds.get(messageId);
                         if (existing != null && existing.messageOwner != null) {
-                            RazMessageArchive.saveDeleted(existing.messageOwner);
+                            long existingDialogId = existing.messageOwner.dialog_id != 0
+                                    ? existing.messageOwner.dialog_id
+                                    : MessageObject.getDialogId(existing.messageOwner);
+                            if (existingDialogId != 0) {
+                                RazFeaturePreferences.markMessageDeleted(existingDialogId, messageId);
+                                existing.forceUpdate = true;
+                                update.messages.remove(Integer.valueOf(messageId));
+                            }
                         }
                     }
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(
+                            NotificationCenter.updateInterfaces, UPDATE_MASK_ALL);
                 }
                 if (deletedMessages == null) {'''
     replace_once(messages_controller, delete_plain_anchor, delete_plain_replacement, "archive deleted plain messages")
@@ -432,15 +473,19 @@ def main() -> int:
     delete_channel_anchor = '''                long dialogId = -update.channel_id;
                 ArrayList<Integer> arrayList = deletedMessages.get(dialogId);'''
     delete_channel_replacement = '''                long dialogId = -update.channel_id;
-                if (RazFeaturePreferences.isEnabled("archive_deleted_messages") && update.messages != null) {
+                if (RazFeaturePreferences.shouldShowDeletedMessages() && update.messages != null) {
                     ArrayList<MessageObject> cachedMessages = dialogMessage.get(dialogId);
                     if (cachedMessages != null) {
-                        for (MessageObject existing : cachedMessages) {
-                            if (existing != null && existing.messageOwner != null && update.messages.contains(existing.getId())) {
-                                RazMessageArchive.saveDeleted(existing.messageOwner);
+                        for (MessageObject existing : new ArrayList<>(cachedMessages)) {
+                            if (existing != null && existing.messageOwner != null
+                                    && update.messages.remove(Integer.valueOf(existing.getId()))) {
+                                RazFeaturePreferences.markMessageDeleted(dialogId, existing.getId());
+                                existing.forceUpdate = true;
                             }
                         }
                     }
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(
+                            NotificationCenter.updateInterfaces, UPDATE_MASK_ALL);
                 }
                 ArrayList<Integer> arrayList = deletedMessages.get(dialogId);'''
     replace_once(messages_controller, delete_channel_anchor, delete_channel_replacement, "archive deleted channel messages")
@@ -628,6 +673,9 @@ def main() -> int:
     if "import org.telegram.messenger.RazFeaturePreferences;" not in cell_source:
         insert_after_once(chat_message_cell, "import org.telegram.messenger.R;",
                 "\nimport org.telegram.messenger.RazFeaturePreferences;", "message-cell feature import")
+    if "import android.text.SpannableString;" not in cell_source:
+        insert_after_once(chat_message_cell, "package org.telegram.ui.Cells;",
+                "\n\nimport android.text.SpannableString;", "inline deleted marker import")
     time_anchor = '''        } else {
             currentTimeString = timeString;
         }
@@ -641,6 +689,13 @@ def main() -> int:
                 && !messageObject.isSponsored()) {
             currentTimeString = TextUtils.concat("ID ", String.valueOf(messageObject.getId()), " ", currentTimeString);
         }
+        if (RazFeaturePreferences.isMessageDeleted(
+                MessageObject.getDialogId(messageObject.messageOwner), messageObject.getId())) {
+            SpannableString deletedLabel = new SpannableString("Deleted");
+            deletedLabel.setSpan(new android.text.style.ForegroundColorSpan(0xFFD32F2F),
+                    0, deletedLabel.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            currentTimeString = TextUtils.concat(currentTimeString, " · ", deletedLabel);
+        }
         if (currentMessageObject.isStakedDice()) {'''
     replace_once(chat_message_cell, time_anchor, time_replacement, "message ID timestamp")
 
@@ -648,11 +703,11 @@ def main() -> int:
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
         settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
-        features_dialog: ("RazMessageArchive.show(context)", "archive_deleted_messages", "save_edit_history"),
+        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history"),
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
-            'RazMessageArchive.saveDeleted(existing.messageOwner)',
+            'RazFeaturePreferences.markMessageDeleted(existingDialogId, messageId)',
             'RazMessageArchive.savePreviousEdit(previous.messageOwner)',
         ),
         stories_controller: ('RazFeaturePreferences.isEnabled("hide_story_views")', 'TL_stories_incrementStoryViews'),
@@ -665,7 +720,7 @@ def main() -> int:
             'RazFeaturePreferences.isEnabled("hide_pinned_messages")',
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
         ),
-        chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "'),
+        chat_message_cell: ('RazFeaturePreferences.isEnabled("show_message_id")', 'TextUtils.concat("ID "'), 'RazFeaturePreferences.isMessageDeleted(', '"Deleted"'),
     }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
@@ -682,6 +737,7 @@ def main() -> int:
     print("  - Hide Phone in profiles")
     print("  - Copy and display Message ID")
     print("  - Show seconds in message timestamps")
+    print("  - Keep deleted messages inline and mark them Deleted")
     return 0
 
 
