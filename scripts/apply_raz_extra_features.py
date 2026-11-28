@@ -83,6 +83,182 @@ public final class RazFeaturePreferences {
 }
 '''
 
+ARCHIVE_SOURCE = r'''package org.telegram.messenger;
+
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import android.text.TextUtils;
+
+import java.util.ArrayList;
+
+public final class RazMessageArchive extends SQLiteOpenHelper {
+    private static final String DB_NAME = "raz_message_archive.db";
+    private static final String TABLE = "archive";
+    private static volatile RazMessageArchive instance;
+
+    private RazMessageArchive(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, 1);
+    }
+
+    private static synchronized RazMessageArchive instance(Context context) {
+        if (instance == null && context != null) {
+            instance = new RazMessageArchive(context);
+        }
+        return instance;
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE " + TABLE + " (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "dialog_id INTEGER NOT NULL, " +
+                "message_id INTEGER NOT NULL, " +
+                "kind TEXT NOT NULL, " +
+                "content TEXT NOT NULL, " +
+                "message_date INTEGER NOT NULL, " +
+                "saved_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX archive_message_idx ON " + TABLE + "(dialog_id, message_id)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Preserve user archives; future schema changes must use explicit migrations.
+    }
+
+    public static void saveDeleted(TLRPC.Message message) {
+        save(message, "Deleted");
+    }
+
+    public static void savePreviousEdit(TLRPC.Message message) {
+        save(message, "Previous edit");
+    }
+
+    private static void save(TLRPC.Message message, String kind) {
+        if (message == null || TextUtils.isEmpty(message.message)) return;
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return;
+
+        try {
+            long dialogId = message.dialog_id != 0 ? message.dialog_id : MessageObject.getDialogId(message);
+            if (dialogId == 0 || message.id == 0) return;
+            SQLiteDatabase db = archive.getWritableDatabase();
+            Cursor duplicate = db.rawQuery(
+                    "SELECT 1 FROM " + TABLE + " WHERE dialog_id=? AND message_id=? AND kind=? AND content=? LIMIT 1",
+                    new String[]{
+                            String.valueOf(dialogId),
+                            String.valueOf(message.id),
+                            kind,
+                            message.message
+                    });
+            boolean exists;
+            try {
+                exists = duplicate.moveToFirst();
+            } finally {
+                duplicate.close();
+            }
+            if (exists) return;
+
+            ContentValues values = new ContentValues();
+            values.put("dialog_id", dialogId);
+            values.put("message_id", message.id);
+            values.put("kind", kind);
+            values.put("content", message.message);
+            values.put("message_date", message.date);
+            values.put("saved_at", System.currentTimeMillis());
+            db.insert(TABLE, null, values);
+            db.execSQL("DELETE FROM " + TABLE + " WHERE _id NOT IN (SELECT _id FROM " + TABLE + " ORDER BY _id DESC LIMIT 5000)");
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+    }
+
+    public static void show(Context context) {
+        if (context == null) return;
+        RazMessageArchive archive = instance(context);
+        if (archive == null) return;
+        ArrayList<Entry> entries = new ArrayList<>();
+        try {
+            Cursor cursor = archive.getReadableDatabase().rawQuery(
+                    "SELECT dialog_id,message_id,kind,content,message_date FROM " + TABLE + " ORDER BY _id DESC LIMIT 100",
+                    null);
+            try {
+                while (cursor.moveToNext()) {
+                    entries.add(new Entry(
+                            cursor.getLong(0),
+                            cursor.getInt(1),
+                            cursor.getString(2),
+                            cursor.getString(3),
+                            cursor.getLong(4)
+                    ));
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+
+        if (entries.isEmpty()) {
+            new AlertDialog.Builder(context)
+                    .setTitle("RAZ Message Archive")
+                    .setMessage("No archived text messages yet.")
+                    .setPositiveButton("Close", null)
+                    .show();
+            return;
+        }
+
+        String[] labels = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            Entry entry = entries.get(i);
+            String preview = entry.content.replace('\n', ' ').trim();
+            if (preview.length() > 64) preview = preview.substring(0, 61) + "...";
+            labels[i] = entry.kind + " · #" + entry.messageId + " · " + preview;
+        }
+
+        new AlertDialog.Builder(context)
+                .setTitle("RAZ Message Archive")
+                .setItems(labels, (dialog, which) -> showEntry(context, entries.get(which)))
+                .setPositiveButton("Clear archive", (dialog, which) -> {
+                    try {
+                        archive.getWritableDatabase().delete(TABLE, null, null);
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private static void showEntry(Context context, Entry entry) {
+        new AlertDialog.Builder(context)
+                .setTitle(entry.kind + " · Message #" + entry.messageId)
+                .setMessage(entry.content)
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private static final class Entry {
+        final long dialogId;
+        final int messageId;
+        final String kind;
+        final String content;
+        final long date;
+
+        Entry(long dialogId, int messageId, String kind, String content, long date) {
+            this.dialogId = dialogId;
+            this.messageId = messageId;
+            this.kind = kind;
+            this.content = content;
+            this.date = date;
+        }
+    }
+}
+'''
+
 DIALOG_SOURCE = r'''package org.telegram.ui;
 
 import android.app.AlertDialog;
