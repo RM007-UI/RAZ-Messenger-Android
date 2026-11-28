@@ -1208,9 +1208,12 @@ def main() -> int:
     if "import org.telegram.messenger.RazFeaturePreferences;" not in chat_source:
         insert_after_once(chat_activity, chat_import_anchor,
                 "\nimport org.telegram.messenger.RazFeaturePreferences;", "chat feature import")
+    if "import org.telegram.messenger.RazDeletedMessageTools;" not in chat_source:
+        insert_after_once(chat_activity, "import org.telegram.messenger.RazFeaturePreferences;",
+                "\nimport org.telegram.messenger.RazDeletedMessageTools;", "local delete manager import")
 
     option_anchor = "    public final static int OPTION_SEND_MONEY = 117;"
-    option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;"
+    option_addition = "\n    public final static int OPTION_COPY_MESSAGE_ID = 118;\n    public final static int OPTION_DELETE_RETAINED_MESSAGE = 119;"
     insert_after_once(chat_activity, option_anchor, option_addition, "copy message ID option constant")
 
     menu_anchor = '''        final boolean isEphemeralFromBot = isEphemeral && !message.isOut();'''
@@ -1219,12 +1222,28 @@ def main() -> int:
             items.add("Copy Message ID");
             options.add(OPTION_COPY_MESSAGE_ID);
             icons.add(R.drawable.msg_copy);
+        }
+        if (message != null && message.messageOwner != null
+                && RazFeaturePreferences.isMessageDeleted(message.getDialogId(), message.getId())) {
+            items.add("Delete locally from this device");
+            options.add(OPTION_DELETE_RETAINED_MESSAGE);
+            icons.add(R.drawable.msg_delete);
         }'''
     insert_after_once(chat_activity, menu_anchor, menu_addition, "copy message ID menu item")
 
     option_handler_anchor = '''            case OPTION_RETRY: {'''
     option_handler = '''            case OPTION_COPY_MESSAGE_ID: {
                 AndroidUtilities.addToClipboard(String.valueOf(selectedObject.getId()));
+                break;
+            }
+            case OPTION_DELETE_RETAINED_MESSAGE: {
+                if (selectedObject != null && selectedObject.messageOwner != null) {
+                    long dialogId = selectedObject.getDialogId();
+                    long channelId = currentChat != null && ChatObject.isChannel(currentChat)
+                            ? currentChat.id : 0;
+                    RazDeletedMessageTools.deleteLocalMessage(
+                            currentAccount, dialogId, channelId, selectedObject.getId(), 0);
+                }
                 break;
             }
             case OPTION_RETRY: {'''
@@ -1264,7 +1283,7 @@ def main() -> int:
     # Scope is the same signed-in RAZ process; preferences are stored locally in the main app.
     checks = {
         settings: ("RAZ Features", "RazFeaturesDialog.show(getContext());"),
-        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history"),
+        features_dialog: ("RazMessageArchive.show(context)", "show_deleted_messages", "save_edit_history", "Clear all retained deleted messages", "RazDeletedMessageTools.clearAll("),
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
@@ -1278,6 +1297,8 @@ def main() -> int:
         dialogs_activity: ('RazFeaturePreferences.isEnabled("hide_new_chat_button")',),
         chat_activity: (
             'OPTION_COPY_MESSAGE_ID',
+            'OPTION_DELETE_RETAINED_MESSAGE',
+            'RazDeletedMessageTools.deleteLocalMessage(',
             'RazFeaturePreferences.isEnabled("show_message_id")',
             'RazFeaturePreferences.isEnabled("hide_pinned_messages")',
             'RazFeaturePreferences.isEnabled("disable_channel_swipe")',
@@ -1286,6 +1307,7 @@ def main() -> int:
         messenger / "RazMessageArchive.java": ('CREATE TABLE IF NOT EXISTS " + DELETED_TABLE', 'INSERT OR IGNORE INTO " + DELETED_TABLE', 'public static boolean isDeleted(', 'new LruCache<>(4096)'),
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
+        messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
@@ -1317,6 +1339,8 @@ def main() -> int:
     print("  - Hide Stories locally")
     print("  - Always show Downloads icon")
     print("  - Jalali / Hijri / Gregorian calendar mode for month headings")
+    print("  - Remove one retained deleted message locally")
+    print("  - Clear all retained deleted messages locally")
     return 0
 
 
