@@ -95,139 +95,26 @@ public final class RazFeaturesDialog {
 
     public static void show(Context context) {
         if (context == null) return;
-        final String[] categories = {
-                "Privacy & Ghost Mode",
-                "Messages",
-                "Media",
-                "Interface",
-                "Connections",
-                "Other"
+        final String[] labels = {
+                "Hide typing indicator",
+                "Hide read receipts in private chats",
+                "Hide read receipts in groups",
+                "Hide read receipts in channels",
+                "Hide story view status"
         };
-        new AlertDialog.Builder(context)
-                .setTitle("RAZ Features")
-                .setItems(categories, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
-                            showOptions(context, "Privacy & Ghost Mode",
-                                    new String[] {
-                                            "Hide typing indicator",
-                                            "Hide read receipts in private chats",
-                                            "Hide read receipts in groups",
-                                            "Hide read receipts in channels",
-                                            "Hide story view status"
-                                    },
-                                    new String[] {
-                                            "hide_typing",
-                                            "hide_seen_private",
-                                            "hide_seen_groups",
-                                            "hide_seen_channels",
-                                            "hide_story_views"
-                                    });
-                            break;
-                        case 1:
-                            showOptions(context, "Messages",
-                                    new String[] {
-                                            "Show deleted messages (private chats)",
-                                            "Show deleted messages (groups)",
-                                            "Show deleted messages (channels)",
-                                            "Save message edit history",
-                                            "Show message ID",
-                                            "Show seconds in timestamps"
-                                    },
-                                    new String[] {
-                                            "show_deleted_private",
-                                            "show_deleted_groups",
-                                            "show_deleted_channels",
-                                            "save_edit_history",
-                                            "show_message_id",
-                                            "show_time_seconds"
-                                    });
-                            break;
-                        case 2:
-                            showOptions(context, "Media",
-                                    new String[] {
-                                            "Save self-destructing media",
-                                            "Prevent local media deletion",
-                                            "Save protected stories",
-                                            "Save voice messages"
-                                    },
-                                    new String[] {
-                                            "save_secret_media",
-                                            "prevent_media_deletion",
-                                            "save_protected_stories",
-                                            "save_voice_messages"
-                                    });
-                            break;
-                        case 3:
-                            showOptions(context, "Interface",
-                                    new String[] {
-                                            "Hide pinned-message banner",
-                                            "Hide new-chat button",
-                                            "Hide sponsored messages",
-                                            "Hide proxy sponsor",
-                                            "Always show proxy shortcut",
-                                            "Always show downloads shortcut",
-                                            "Hide bottom navigation tabs",
-                                            "Disable channel swipe-back",
-                                            "Disable profile swipe-back"
-                                    },
-                                    new String[] {
-                                            "hide_pinned_messages",
-                                            "hide_new_chat_button",
-                                            "hide_sponsored_ads",
-                                            "hide_proxy_sponsor",
-                                            "always_show_proxy",
-                                            "always_show_downloads",
-                                            "hide_bottom_tabs",
-                                            "disable_channel_swipe",
-                                            "disable_profile_swipe"
-                                    });
-                            break;
-                        case 4:
-                            showOptions(context, "Connections",
-                                    new String[] {
-                                            "Increase download concurrency",
-                                            "Increase upload concurrency"
-                                    },
-                                    new String[] {
-                                            "download_speed_boost",
-                                            "upload_speed_boost"
-                                    });
-                            break;
-                        case 5:
-                            showOptions(context, "Other",
-                                    new String[] {
-                                            "Hide phone number in profile",
-                                            "Hide online status where supported",
-                                            "Show account ID and data center",
-                                            "Disable number rounding",
-                                            "Remove local content-saving restrictions",
-                                            "Local Premium interface preview",
-                                            "Hide update prompts"
-                                    },
-                                    new String[] {
-                                            "hide_phone",
-                                            "hide_online",
-                                            "show_profile_id_dc",
-                                            "disable_number_rounding",
-                                            "remove_content_saving_restrictions",
-                                            "local_premium_preview",
-                                            "hide_update_prompts"
-                                    });
-                            break;
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-    private static void showOptions(Context context, String title, String[] labels, String[] keys) {
+        final String[] keys = {
+                "hide_typing",
+                "hide_seen_private",
+                "hide_seen_groups",
+                "hide_seen_channels",
+                "hide_story_views"
+        };
         boolean[] checked = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) {
             checked[i] = RazFeaturePreferences.isEnabled(keys[i]);
         }
         new AlertDialog.Builder(context)
-                .setTitle(title)
+                .setTitle("RAZ Privacy Controls")
                 .setMultiChoiceItems(labels, checked, (dialog, which, enabled) ->
                         RazFeaturePreferences.setEnabled(keys[which], enabled))
                 .setPositiveButton("Done", null)
