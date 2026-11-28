@@ -310,6 +310,45 @@ public final class RazMessageArchive extends SQLiteOpenHelper {
         }
     }
 
+    public static ArrayList<long[]> getDeletedBatch(int limit) {
+        ArrayList<long[]> rows = new ArrayList<>();
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return rows;
+        Cursor cursor = null;
+        try {
+            SQLiteDatabase db = archive.getWritableDatabase();
+            archive.migrateLegacyDeletedIds(db);
+            int safeLimit = Math.max(1, Math.min(1000, limit));
+            cursor = db.rawQuery(
+                    "SELECT dialog_id,message_id FROM " + DELETED_TABLE +
+                            " ORDER BY dialog_id,message_id LIMIT " + safeLimit,
+                    null);
+            while (cursor.moveToNext()) {
+                rows.add(new long[]{cursor.getLong(0), cursor.getInt(1)});
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return rows;
+    }
+
+    public static void removeDeleted(long dialogId, int messageId) {
+        if (dialogId == 0 || messageId == 0) return;
+        String key = deletedKey(dialogId, messageId);
+        DELETED_CACHE.remove(key);
+        RazMessageArchive archive = instance(ApplicationLoader.applicationContext);
+        if (archive == null) return;
+        try {
+            archive.getWritableDatabase().delete(
+                    DELETED_TABLE, "dialog_id=? AND message_id=?",
+                    new String[]{String.valueOf(dialogId), String.valueOf(messageId)});
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+    }
+
     public static void savePreviousEdit(TLRPC.Message message) {
         save(message, "Previous edit");
     }
@@ -525,6 +564,154 @@ public final class RazCalendarUtils {
             jd = 1 + (dayNo - 186) % 30;
         }
         return new int[]{jy, jm, jd};
+    }
+}
+'''
+
+
+DELETED_TOOLS_SOURCE = r'''package org.telegram.messenger;
+
+import android.content.Context;
+import android.widget.Toast;
+
+import org.telegram.SQLite.SQLiteCursor;
+import org.telegram.SQLite.SQLiteDatabase;
+import org.telegram.SQLite.SQLitePreparedStatement;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
+public final class RazDeletedMessageTools {
+    private static final int BATCH_SIZE = 200;
+
+    private RazDeletedMessageTools() {}
+
+    public static void deleteLocalMessage(int account, long dialogId, long channelId, int messageId) {
+        if (account < 0 || dialogId == 0 || messageId <= 0) return;
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (storage == null || storage.getStorageQueue() == null) return;
+
+        storage.getStorageQueue().postRunnable(() -> {
+            try {
+                SQLiteDatabase db = storage.getDatabase();
+                if (db != null) {
+                    deleteRows(db, dialogId, messageId);
+                    RazMessageArchive.removeDeleted(dialogId, messageId);
+                    ArrayList<Integer> ids = new ArrayList<>(1);
+                    ids.add(messageId);
+                    AndroidUtilities.runOnUIThread(() ->
+                            NotificationCenter.getInstance(account).postNotificationName(
+                                    NotificationCenter.messagesDeleted, ids, channelId,
+                                    Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, 0));
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+    public static void clearAll(Context context, int account) {
+        if (account < 0) return;
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (storage == null || storage.getStorageQueue() == null) return;
+        Context appContext = context != null ? context.getApplicationContext() : ApplicationLoader.applicationContext;
+
+        storage.getStorageQueue().postRunnable(() -> {
+            int removedCount = 0;
+            try {
+                SQLiteDatabase db = storage.getDatabase();
+                if (db != null) {
+                    while (true) {
+                        ArrayList<long[]> batch = RazMessageArchive.getDeletedBatch(BATCH_SIZE);
+                        if (batch.isEmpty()) break;
+
+                        Map<Long, ArrayList<Integer>> notifications = new HashMap<>();
+                        for (long[] ref : batch) {
+                            long dialogId = ref[0];
+                            int messageId = (int) ref[1];
+                            long channelId = resolveChannelId(db, dialogId, messageId, account);
+
+                            deleteRows(db, dialogId, messageId);
+                            RazMessageArchive.removeDeleted(dialogId, messageId);
+                            notifications.computeIfAbsent(channelId, key -> new ArrayList<>()).add(messageId);
+                            removedCount++;
+                        }
+
+                        AndroidUtilities.runOnUIThread(() -> {
+                            for (Map.Entry<Long, ArrayList<Integer>> entry : notifications.entrySet()) {
+                                NotificationCenter.getInstance(account).postNotificationName(
+                                        NotificationCenter.messagesDeleted,
+                                        entry.getValue(),
+                                        entry.getKey(),
+                                        Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, 0);
+                            }
+                        });
+                    }
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+
+            final int totalRemoved = removedCount;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (appContext != null) {
+                    Toast.makeText(appContext,
+                            "Removed " + totalRemoved + " retained messages from this device",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private static long resolveChannelId(SQLiteDatabase db, long dialogId, int messageId, int account) {
+        if (dialogId >= 0) return 0;
+        SQLiteCursor cursor = null;
+        try {
+            cursor = db.queryFinalized(
+                    "SELECT is_channel FROM messages_v2 WHERE uid = " + dialogId + " AND mid = " + messageId);
+            if (cursor.next() && cursor.intValue(0) != 0) {
+                return -dialogId;
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        } finally {
+            if (cursor != null) cursor.dispose();
+        }
+
+        try {
+            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            if (chat != null && (chat.broadcast || chat.megagroup)) {
+                return -dialogId;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private static void deleteRows(SQLiteDatabase db, long dialogId, int messageId) {
+        deleteRow(db, "messages_v2", dialogId, messageId);
+        deleteRow(db, "messages_topics", dialogId, messageId);
+    }
+
+    private static void deleteRow(SQLiteDatabase db, String table, long dialogId, int messageId) {
+        SQLitePreparedStatement statement = null;
+        try {
+            statement = db.executeFast("DELETE FROM " + table + " WHERE uid = ? AND mid = ?");
+            statement.requery();
+            statement.bindLong(1, dialogId);
+            statement.bindInteger(2, messageId);
+            statement.step();
+        } catch (Throwable error) {
+            FileLog.e(error);
+        } finally {
+            if (statement != null) {
+                try {
+                    statement.dispose();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 }
 '''
