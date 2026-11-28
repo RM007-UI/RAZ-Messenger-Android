@@ -386,6 +386,67 @@ def main() -> int:
         if (task.replyId != 0 && task.monoForumPeerId == 0) {'''
     replace_once(messages_controller, read_anchor, read_replacement, "hide read receipts")
 
+    # Archive cached text before Telegram removes a deleted message from its local database.
+    delete_plain_anchor = '''            } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
+                TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
+                if (deletedMessages == null) {'''
+    delete_plain_replacement = '''            } else if (baseUpdate instanceof TL_update.TL_updateDeleteMessages) {
+                TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
+                if (RazFeaturePreferences.isEnabled("archive_deleted_messages") && update.messages != null) {
+                    for (int messageId : update.messages) {
+                        MessageObject existing = dialogMessagesByIds.get(messageId);
+                        if (existing != null && existing.messageOwner != null) {
+                            RazMessageArchive.saveDeleted(existing.messageOwner);
+                        }
+                    }
+                }
+                if (deletedMessages == null) {'''
+    replace_once(messages_controller, delete_plain_anchor, delete_plain_replacement, "archive deleted plain messages")
+
+    delete_channel_anchor = '''                long dialogId = -update.channel_id;
+                ArrayList<Integer> arrayList = deletedMessages.get(dialogId);'''
+    delete_channel_replacement = '''                long dialogId = -update.channel_id;
+                if (RazFeaturePreferences.isEnabled("archive_deleted_messages") && update.messages != null) {
+                    ArrayList<MessageObject> cachedMessages = dialogMessage.get(dialogId);
+                    if (cachedMessages != null) {
+                        for (MessageObject existing : cachedMessages) {
+                            if (existing != null && existing.messageOwner != null && update.messages.contains(existing.getId())) {
+                                RazMessageArchive.saveDeleted(existing.messageOwner);
+                            }
+                        }
+                    }
+                }
+                ArrayList<Integer> arrayList = deletedMessages.get(dialogId);'''
+    replace_once(messages_controller, delete_channel_anchor, delete_channel_replacement, "archive deleted channel messages")
+
+    # Save the previous in-memory text before an edited object replaces it.
+    edit_anchor = '''                MessageObject.getDialogId(message);
+
+                ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;'''
+    edit_replacement = '''                MessageObject.getDialogId(message);
+                if (RazFeaturePreferences.isEnabled("save_edit_history")) {
+                    MessageObject previous = null;
+                    if (message.peer_id.channel_id == 0) {
+                        previous = dialogMessagesByIds.get(message.id);
+                    } else {
+                        ArrayList<MessageObject> cachedMessages = dialogMessage.get(message.dialog_id);
+                        for (int cachedIndex = 0; cachedMessages != null && cachedIndex < cachedMessages.size(); cachedIndex++) {
+                            MessageObject candidate = cachedMessages.get(cachedIndex);
+                            if (candidate != null && candidate.getId() == message.id) {
+                                previous = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (previous != null && previous.messageOwner != null
+                            && !TextUtils.equals(previous.messageOwner.message, message.message)) {
+                        RazMessageArchive.savePreviousEdit(previous.messageOwner);
+                    }
+                }
+
+                ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;'''
+    replace_once(messages_controller, edit_anchor, edit_replacement, "save previous message text on edit")
+
     # Hide Online: route the app's active-status transition through its existing offline branch.
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
     online_replacement = '''            if (!RazFeaturePreferences.isEnabled("hide_online") && !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
