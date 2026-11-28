@@ -1114,7 +1114,6 @@ def main() -> int:
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'uploadChunkSize = razChunkBytes'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
     }
-    }
     for file_path, needles in checks.items():
         source = file_path.read_text(encoding="utf-8")
         for needle in needles:
