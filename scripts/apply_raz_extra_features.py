@@ -574,10 +574,6 @@ DELETED_TOOLS_SOURCE = r'''package org.telegram.messenger;
 import android.content.Context;
 import android.widget.Toast;
 
-import org.telegram.SQLite.SQLiteCursor;
-import org.telegram.SQLite.SQLiteDatabase;
-import org.telegram.SQLite.SQLitePreparedStatement;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -587,24 +583,22 @@ public final class RazDeletedMessageTools {
 
     private RazDeletedMessageTools() {}
 
-    public static void deleteLocalMessage(int account, long dialogId, long channelId, int messageId) {
+    public static void deleteLocalMessage(int account, long dialogId, long channelId,
+                                          int messageId, int topicId) {
         if (account < 0 || dialogId == 0 || messageId <= 0) return;
         MessagesStorage storage = MessagesStorage.getInstance(account);
         if (storage == null || storage.getStorageQueue() == null) return;
 
         storage.getStorageQueue().postRunnable(() -> {
             try {
-                SQLiteDatabase db = storage.getDatabase();
-                if (db != null) {
-                    deleteRows(db, dialogId, messageId);
-                    RazMessageArchive.removeDeleted(dialogId, messageId);
-                    ArrayList<Integer> ids = new ArrayList<>(1);
-                    ids.add(messageId);
-                    AndroidUtilities.runOnUIThread(() ->
-                            NotificationCenter.getInstance(account).postNotificationName(
-                                    NotificationCenter.messagesDeleted, ids, channelId,
-                                    Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, 0));
-                }
+                ArrayList<Integer> ids = new ArrayList<>(1);
+                ids.add(messageId);
+                storage.markMessagesAsDeleted(dialogId, ids, false, true, 0, topicId);
+                storage.updateDialogsWithDeletedMessages(dialogId, channelId, ids, null);
+                RazMessageArchive.removeDeleted(dialogId, messageId);
+                AndroidUtilities.runOnUIThread(() ->
+                        NotificationCenter.getInstance(account).postNotificationName(
+                                NotificationCenter.messagesDeleted, ids, channelId, false));
             } catch (Throwable error) {
                 FileLog.e(error);
             }
@@ -615,39 +609,45 @@ public final class RazDeletedMessageTools {
         if (account < 0) return;
         MessagesStorage storage = MessagesStorage.getInstance(account);
         if (storage == null || storage.getStorageQueue() == null) return;
-        Context appContext = context != null ? context.getApplicationContext() : ApplicationLoader.applicationContext;
+        Context appContext = context != null
+                ? context.getApplicationContext()
+                : ApplicationLoader.applicationContext;
 
         storage.getStorageQueue().postRunnable(() -> {
             int removedCount = 0;
+            String previousFirst = null;
             try {
-                SQLiteDatabase db = storage.getDatabase();
-                if (db != null) {
-                    while (true) {
-                        ArrayList<long[]> batch = RazMessageArchive.getDeletedBatch(BATCH_SIZE);
-                        if (batch.isEmpty()) break;
-
-                        Map<Long, ArrayList<Integer>> notifications = new HashMap<>();
-                        for (long[] ref : batch) {
-                            long dialogId = ref[0];
-                            int messageId = (int) ref[1];
-                            long channelId = resolveChannelId(db, dialogId, messageId, account);
-
-                            deleteRows(db, dialogId, messageId);
-                            RazMessageArchive.removeDeleted(dialogId, messageId);
-                            notifications.computeIfAbsent(channelId, key -> new ArrayList<>()).add(messageId);
-                            removedCount++;
-                        }
-
-                        AndroidUtilities.runOnUIThread(() -> {
-                            for (Map.Entry<Long, ArrayList<Integer>> entry : notifications.entrySet()) {
-                                NotificationCenter.getInstance(account).postNotificationName(
-                                        NotificationCenter.messagesDeleted,
-                                        entry.getValue(),
-                                        entry.getKey(),
-                                        Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, 0);
-                            }
-                        });
+                while (true) {
+                    ArrayList<long[]> batch = RazMessageArchive.getDeletedBatch(BATCH_SIZE);
+                    if (batch.isEmpty()) break;
+                    String firstKey = batch.get(0)[0] + ":" + batch.get(0)[1];
+                    if (firstKey.equals(previousFirst)) {
+                        FileLog.e("RAZ retained-message cleanup stopped because the database made no progress");
+                        break;
                     }
+                    previousFirst = firstKey;
+
+                    Map<Long, ArrayList<Integer>> notifications = new HashMap<>();
+                    for (long[] ref : batch) {
+                        long dialogId = ref[0];
+                        int messageId = (int) ref[1];
+                        long channelId = resolveChannelId(dialogId, account);
+
+                        ArrayList<Integer> ids = new ArrayList<>(1);
+                        ids.add(messageId);
+                        storage.markMessagesAsDeleted(dialogId, ids, false, true, 0, 0);
+                        storage.updateDialogsWithDeletedMessages(dialogId, channelId, ids, null);
+                        RazMessageArchive.removeDeleted(dialogId, messageId);
+                        notifications.computeIfAbsent(channelId, key -> new ArrayList<>()).add(messageId);
+                        removedCount++;
+                    }
+
+                    AndroidUtilities.runOnUIThread(() -> {
+                        for (Map.Entry<Long, ArrayList<Integer>> entry : notifications.entrySet()) {
+                            NotificationCenter.getInstance(account).postNotificationName(
+                                    NotificationCenter.messagesDeleted, entry.getValue(), entry.getKey(), false);
+                        }
+                    });
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
@@ -664,58 +664,18 @@ public final class RazDeletedMessageTools {
         });
     }
 
-    private static long resolveChannelId(SQLiteDatabase db, long dialogId, int messageId, int account) {
+    private static long resolveChannelId(long dialogId, int account) {
         if (dialogId >= 0) return 0;
-        SQLiteCursor cursor = null;
-        try {
-            cursor = db.queryFinalized(
-                    "SELECT is_channel FROM messages_v2 WHERE uid = " + dialogId + " AND mid = " + messageId);
-            if (cursor.next() && cursor.intValue(0) != 0) {
-                return -dialogId;
-            }
-        } catch (Throwable error) {
-            FileLog.e(error);
-        } finally {
-            if (cursor != null) cursor.dispose();
-        }
-
         try {
             TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
-            if (chat != null && (chat.broadcast || chat.megagroup)) {
-                return -dialogId;
-            }
-        } catch (Throwable ignored) {
-        }
-        return 0;
-    }
-
-    private static void deleteRows(SQLiteDatabase db, long dialogId, int messageId) {
-        deleteRow(db, "messages_v2", dialogId, messageId);
-        deleteRow(db, "messages_topics", dialogId, messageId);
-    }
-
-    private static void deleteRow(SQLiteDatabase db, String table, long dialogId, int messageId) {
-        SQLitePreparedStatement statement = null;
-        try {
-            statement = db.executeFast("DELETE FROM " + table + " WHERE uid = ? AND mid = ?");
-            statement.requery();
-            statement.bindLong(1, dialogId);
-            statement.bindInteger(2, messageId);
-            statement.step();
+            return ChatObject.isChannel(chat) ? chat.id : 0;
         } catch (Throwable error) {
             FileLog.e(error);
-        } finally {
-            if (statement != null) {
-                try {
-                    statement.dispose();
-                } catch (Throwable ignored) {
-                }
-            }
+            return 0;
         }
     }
 }
 '''
-
 
 DIALOG_SOURCE = r'''package org.telegram.ui;
 
