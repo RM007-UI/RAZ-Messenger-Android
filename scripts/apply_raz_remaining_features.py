@@ -47,7 +47,7 @@ import android.widget.Toast;
 
 import com.google.mlkit.nl.languageid.LanguageIdentification;
 import com.google.mlkit.nl.languageid.LanguageIdentifier;
-import com.google.mlkit.nl.translate.DownloadConditions;
+import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.nl.translate.TranslateLanguage;
 import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
@@ -724,28 +724,28 @@ def main() -> int:
     (messenger / "RazCalendarUtils.java").write_text(CALENDAR_SOURCE, encoding="utf-8")
     for pattern, body, label in [
         (r'\bpublic\s+static\s+String\s+formatYearMont\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatYearMonth(date, alwaysShowYear, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatYearMonth(date, alwaysShowYear, razCalendarModeOverride);''',
          "full calendar year-month headings"),
         (r'\bpublic\s+static\s+String\s+formatYearMonthDay\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatDayMonth(date, alwaysShowYear, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatDayMonth(date, alwaysShowYear, razCalendarModeOverride);''',
          "full calendar day-month headings"),
         (r'\bpublic\s+static\s+String\s+formatDateChat\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatChatDate(date, checkYear, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatChatDate(date, checkYear, razCalendarModeOverride);''',
          "chat date labels"),
         (r'\bpublic\s+static\s+String\s+formatSmallDateChat\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatChatDate(date, full, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatChatDate(date, full, razCalendarModeOverride);''',
          "small chat date labels"),
         (r'\bpublic\s+static\s+String\s+formatDate\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatShortDate(date, withToday, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatShortDate(date, withToday, razCalendarModeOverride);''',
          "media and dialog date labels"),
         (r'\bpublic\s+static\s+String\s+formatDateAudio\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
-         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
-        if (razCalendarMode != 0) return RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarMode);''',
+         '''        int razCalendarModeOverride = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarModeOverride != 0) return RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarModeOverride);''',
          "audio date labels"),
     ]:
         insert_at_method_start(locale, pattern, body, label)
