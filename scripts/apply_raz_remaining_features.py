@@ -978,6 +978,7 @@ def main() -> int:
         } catch (Throwable error) {
             FileLog.e(error);
         }
+        final int pageTotalEntries = totalEntries;
 
 '''
     replace_once(archive, count_anchor, count_addition + count_anchor, "edit history count")
@@ -990,8 +991,8 @@ def main() -> int:
                 })
                 .setNegativeButton("Close", null)
                 .show();'''
-    new_buttons = '''                .setPositiveButton(offset + entries.size() < totalEntries ? "Older →" : "Close", (dialog, which) -> {
-                    if (offset + entries.size() < totalEntries) showPage(context, offset + 100);
+    new_buttons = '''                .setPositiveButton(offset + entries.size() < pageTotalEntries ? "Older →" : "Close", (dialog, which) -> {
+                    if (offset + entries.size() < pageTotalEntries) showPage(context, offset + 100);
                 })
                 .setNeutralButton(offset > 0 ? "← Newer" : "Close", (dialog, which) -> {
                     if (offset > 0) showPage(context, Math.max(0, offset - 100));
