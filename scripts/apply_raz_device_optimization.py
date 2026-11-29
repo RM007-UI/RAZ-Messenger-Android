@@ -111,8 +111,8 @@ def main() -> int:
     # Rebuild updateParams as one coherent method so the RAZ preset is applied
     # after native defaults and maxCdnParts is always calculated from Telegram's real limit.
     download_source = download.read_text(encoding="utf-8")
-    update_pattern = re.compile(r'(?m)^    void updateParams\(\) \{\n.*?^    \}', re.S)
-    update_method = '''    void updateParams() {
+    update_pattern = re.compile(r'(?m)^    private void updateParams\(\) \{\n.*?^    \}', re.S)
+    update_method = '''    private void updateParams() {
         if ((preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).getfileExperimentalParams)
                 && !forceSmallChunk) {
             downloadChunkSizeBig = 1024 * 512;
