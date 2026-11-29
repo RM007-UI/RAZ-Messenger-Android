@@ -174,6 +174,15 @@ def main() -> int:
                     getThemedColor(Theme.key_chat_messagePanelHint), 112));
             messageEditTextContainer.setBackground(razComposeBackground);
         }
+        if (messageEditText != null) {
+            messageEditText.setTextColor(getThemedColor(Theme.key_chat_messagePanelText));
+            messageEditText.setLinkTextColor(getThemedColor(Theme.key_chat_messageLinkOut));
+            messageEditText.setHighlightColor(getThemedColor(Theme.key_chat_inTextSelectionHighlight));
+            messageEditText.setHintColor(getThemedColor(Theme.key_chat_messagePanelHint));
+            messageEditText.setHintTextColor(getThemedColor(Theme.key_chat_messagePanelHint));
+            messageEditText.setCursorColor(getThemedColor(Theme.key_chat_messagePanelCursor));
+            messageEditText.setHandlesColor(getThemedColor(Theme.key_chat_TextSelectionCursor));
+        }
         if (messageSendPreview != null) {'''
     replace_once(composer, update_anchor, update_replacement, "refresh composer background when theme changes")
 
