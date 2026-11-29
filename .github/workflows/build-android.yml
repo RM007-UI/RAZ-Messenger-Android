@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feat/native-raz-extras
+      - fix/raz-performance-font-composer
     paths:
       - '.github/workflows/build-android.yml'
       - 'scripts/apply_branding.py'
