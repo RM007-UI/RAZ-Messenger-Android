@@ -765,7 +765,7 @@ def main() -> int:
     # Import the local account-age helper in the profile screen.
     if "import org.telegram.messenger.RazIdDateEstimator;" not in profile.read_text(encoding="utf-8"):
         insert_after_once(profile, "import org.telegram.messenger.RazFeaturePreferences;",
-                "\\nimport org.telegram.messenger.RazIdDateEstimator;", "profile account-age estimator import")
+                "\nimport org.telegram.messenger.RazIdDateEstimator;", "profile account-age estimator import")
 
     # Copy the displayed profile name from the header when tapped.
     replace_once(profile,
