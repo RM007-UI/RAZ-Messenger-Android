@@ -491,27 +491,12 @@ def main() -> int:
 
     # Label the existing top-of-chat control for the local translation implementation.
     # The secondary icon opens the ML Kit language selector while local mode is active.
-    replace_once(translate_button,
-            '''        menuView.setOnClickListener(e -> {
-            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-            if (UserConfig.getInstance(currentAccount).isPremium() || chat != null && chat.autotranslation) {
-                onMenuClick();
-            } else {
-                onCloseClick();
-            }
-        });''',
-            '''        menuView.setOnClickListener(e -> {
-            if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
+    insert_at_method_start(translate_button,
+            r'menuView\\.setOnClickListener\\s*\\(\\s*\\w+\\s*->\\s*\\{',
+            '''            if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
                 RazLocalTranslator.showLanguagePicker(getContext());
                 return;
-            }
-            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-            if (UserConfig.getInstance(currentAccount).isPremium() || chat != null && chat.autotranslation) {
-                onMenuClick();
-            } else {
-                onCloseClick();
-            }
-        });''',
+            }''',
             "local translation target language button");
     if "import org.telegram.messenger.RazFeaturePreferences;" not in translate_button.read_text(encoding="utf-8"):
         insert_after_once(translate_button, "package org.telegram.ui.Components;",
