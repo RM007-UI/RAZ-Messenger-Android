@@ -511,18 +511,11 @@ def main() -> int:
             '''                RazFeaturePreferences.setEnabled("local_live_translation", false);
                 updateTopPanel(true);''',
             "close local translation bar")
-    native_show = '''        boolean showTranslate = (
-            getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
-                getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
-                !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
-        ) || DEBUG_TOP_PANELS;'''
-    local_show = '''        boolean showTranslate = RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)
-                || (
-                    getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
-                        getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
-                        !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
-                ) || DEBUG_TOP_PANELS;'''
-    replace_once(chat, native_show, local_show, "show local translation bar without Telegram Premium")
+    # Keep the source patch resilient to whitespace changes in Telegram's upstream expression.
+    replace_once(chat,
+            "        boolean showTranslate = (",
+            '        boolean showTranslate = RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true) || (',
+            "show local translation bar without Telegram Premium")
 
     # Expose local translation and independent bottom-tab controls in RAZ settings.
     labels_anchor = '''                "Show profile ID and active DC",
