@@ -1008,8 +1008,8 @@ def main() -> int:
 
     # Static verification prevents silently producing a partly patched source overlay.
     checks = [
-        (locale, "RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarMode)"),
-        (locale, "RazCalendarUtils.formatChatDate(date, checkYear, razCalendarMode)"),
+        (locale, "RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarModeOverride)"),
+        (locale, "RazCalendarUtils.formatChatDate(date, checkYear, razCalendarModeOverride)"),
         (chat, "RazLocalTranslator.toggleConversationInline(getParentActivity(), messages"),
         (chat, "OPTION_TRANSLATE_LOCAL"),
         (chat, "RazLocalTranslator.translateMessage(getParentActivity(), selectedObject"),
