@@ -411,6 +411,96 @@ public final class RazLocalTranslator {
 '''
 
 
+ID_ESTIMATOR_SOURCE = r'''package org.telegram.messenger;
+
+import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.TreeMap;
+
+public final class RazIdDateEstimator {
+    private static final TreeMap<Long, Long> ID_TO_TIME = new TreeMap<>();
+
+    static {
+        put(2768409L, 1383264000000L);
+        put(7679610L, 1388448000000L);
+        put(11538514L, 1391212000000L);
+        put(15835244L, 1392940000000L);
+        put(23646077L, 1393459000000L);
+        put(38015510L, 1393632000000L);
+        put(44634663L, 1399334000000L);
+        put(46145305L, 1400198000000L);
+        put(54845238L, 1411257000000L);
+        put(63263518L, 1414454000000L);
+        put(101260938L, 1425600000000L);
+        put(101323197L, 1426204000000L);
+        put(111220210L, 1429574000000L);
+        put(103151531L, 1433376000000L);
+        put(103258382L, 1432771000000L);
+        put(116812045L, 1437696000000L);
+        put(122600695L, 1437782000000L);
+        put(109393468L, 1439078000000L);
+        put(112594714L, 1439683000000L);
+        put(124872445L, 1439856000000L);
+        put(130029930L, 1441324000000L);
+        put(125828524L, 1444003000000L);
+        put(133909606L, 1444176000000L);
+        put(157242073L, 1446768000000L);
+        put(143445125L, 1448928000000L);
+        put(148670295L, 1452211000000L);
+        put(152079341L, 1453420000000L);
+        put(171295414L, 1457481000000L);
+        put(181783990L, 1460246000000L);
+        put(222021233L, 1465344000000L);
+        put(225034354L, 1466208000000L);
+        put(278941742L, 1473465000000L);
+        put(285253072L, 1476835000000L);
+        put(294851037L, 1479600000000L);
+        put(297621225L, 1481846000000L);
+        put(328594461L, 1482968000000L);
+        put(337808429L, 1487707000000L);
+        put(341546272L, 1487782000000L);
+        put(352940995L, 1487894000000L);
+        put(369669043L, 1490918000000L);
+        put(400169472L, 1501459000000L);
+        put(805158066L, 1563208000000L);
+        put(1974255900L, 1634000000000L);
+        put(5795034000L, 1662076800000L);
+        put(6227468000L, 1679270400000L);
+        put(7583599300L, 1739664000000L);
+        put(7947063900L, 1754092800000L);
+        put(8235679900L, 1758758400000L);
+    }
+
+    private RazIdDateEstimator() {}
+
+    private static void put(long id, long timestamp) {
+        ID_TO_TIME.put(id, timestamp);
+    }
+
+    public static String estimate(long userId) {
+        if (ID_TO_TIME.size() < 2 || userId < ID_TO_TIME.firstKey() || userId > ID_TO_TIME.lastKey()) {
+            return "not enough data";
+        }
+        Map.Entry<Long, Long> lower = ID_TO_TIME.floorEntry(userId);
+        Map.Entry<Long, Long> upper = ID_TO_TIME.ceilingEntry(userId);
+        if (lower == null || upper == null) return "not enough data";
+        long estimatedTime;
+        if (lower.getKey().equals(upper.getKey())) {
+            estimatedTime = lower.getValue();
+        } else {
+            double ratio = (double) (userId - lower.getKey()) / (double) (upper.getKey() - lower.getKey());
+            estimatedTime = lower.getValue() + (long) ((upper.getValue() - lower.getValue()) * ratio);
+        }
+        SimpleDateFormat formatter = new SimpleDateFormat("MM/yyyy", Locale.ENGLISH);
+        formatter.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return "≈ " + formatter.format(estimatedTime);
+    }
+}
+'''
+
+
 CALENDAR_SOURCE = r'''package org.telegram.messenger;
 
 import java.text.SimpleDateFormat;
@@ -621,10 +711,11 @@ def main() -> int:
     chat = ui / "ChatActivity.java"
     tabs = ui / "MainTabsActivity.java"
     dialog = ui / "RazFeaturesDialog.java"
+    profile = ui / "ProfileActivity.java"
     archive = messenger / "RazMessageArchive.java"
     gradle = upstream / "TMessagesProj/build.gradle"
 
-    for file in (locale, chat, tabs, dialog, archive, gradle, translate_button):
+    for file in (locale, chat, tabs, dialog, archive, gradle, translate_button, profile):
         if not file.is_file():
             raise SystemExit("Missing expected pinned Telegram/RAZ file: " + str(file))
 
@@ -669,6 +760,37 @@ def main() -> int:
                 "dependencies {\n    implementation 'com.google.mlkit:translate:17.0.3'", 1)
         gradle.write_text(source, encoding="utf-8")
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
+    (messenger / "RazIdDateEstimator.java").write_text(ID_ESTIMATOR_SOURCE, encoding="utf-8")
+
+    # Copy the displayed profile name from the header when tapped.
+    replace_once(profile,
+            '''                if (a == 0 && onlineTextOverride != null) {''',
+            '''                final SimpleTextView razCopyNameView = nameTextView[a];
+                razCopyNameView.setOnClickListener(v -> {
+                    CharSequence copyText = razCopyNameView.getText();
+                    if (!TextUtils.isEmpty(copyText)) {
+                        AndroidUtilities.addToClipboard(copyText.toString());
+                    }
+                });
+                if (a == 0 && onlineTextOverride != null) {''',
+            "copy profile display name")
+
+    # Show only a bounded, explicitly approximate user-account creation estimate.
+    replace_once(profile,
+            '''                        detailCell.setTextAndValue(
+                                "ID: " + razProfileId,
+                                "Active DC: " + activeDc,
+                                false
+                        );''',
+            '''                        String razAccountEstimate = userId != 0
+                                ? RazIdDateEstimator.estimate(userId) : "not available";
+                        detailCell.setTextAndValue(
+                                "ID: " + razProfileId,
+                                "Active DC: " + activeDc + " · Account est.: " + razAccountEstimate,
+                                false
+                        );''',
+            "approximate account creation month in profile")
+
     if "import org.telegram.messenger.RazLocalTranslator;" not in dialog.read_text(encoding="utf-8"):
         insert_after_once(dialog, "import org.telegram.messenger.RazDeletedMessageTools;",
                 "\nimport org.telegram.messenger.RazLocalTranslator;", "RAZ management language-picker import")
@@ -893,6 +1015,9 @@ def main() -> int:
         (messenger / "RazLocalTranslator.java", "translator.downloadModelIfNeeded"),
         (messenger / "RazLocalTranslator.java", "toggleConversationInline"),
         (messenger / "RazLocalTranslator.java", "isDialogTranslated"),
+        (messenger / "RazIdDateEstimator.java", "public static String estimate"),
+        (profile, "razCopyNameView.setOnClickListener"),
+        (profile, "Account est.: "),
         (dialog, "RazLocalTranslator.showLanguagePicker(context)"),
         (messenger / "RazLocalTranslator.java", "showLanguagePicker"),
         (translate_button, 'String localLabel = RazLocalTranslator.isDialogTranslated(dialogId) ? "Show original" : "Translate with Google";'),
@@ -908,6 +1033,8 @@ def main() -> int:
     print("  - RAZ Management target-language picker and per-message Translate with Google action")
     print("  - Individually hide Contacts, Calls/Settings and Profile bottom tabs")
     print("  - Paginated edit history (100 entries per page, no storage row cap)")
+    print("  - Tap-to-copy profile display name")
+    print("  - Approximate account creation month from known ID/time anchors (bounded range)")
     return 0
 
 
