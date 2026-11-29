@@ -108,24 +108,34 @@ def main() -> int:
             styles = styles[:match.end()] + '\n        <item name="android:fontFamily">@font/raz_inter</item>' + styles[match.end():]
     styles_path.write_text(styles, encoding="utf-8")
 
-    # The speed preset uses a moderate number of in-flight chunks. Do not return early:
-    # Telegram must still compute maxCdnParts from its real maximum file size.
-    old_download_boost = '''        int razDownloadMode = RazFeaturePreferences.getDownloadSpeedMode();
-        if (razDownloadMode > 0 && !forceSmallChunk) {
-            int razChunkSize = razDownloadMode == 2 ? 1024 * 1024 : 1024 * 512;
-            downloadChunkSizeBig = razChunkSize;
-            maxDownloadRequests = razDownloadMode == 2 ? 12 : 8;
-            maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8;
-            maxCdnParts = (int) ((1024L * 1024L * 2000L) / razChunkSize);
-            return;
-        }'''
-    new_download_boost = '''        int razDownloadMode = RazFeaturePreferences.getDownloadSpeedMode();
+    # Rebuild updateParams as one coherent method so the RAZ preset is applied
+    # after native defaults and maxCdnParts is always calculated from Telegram's real limit.
+    download_source = download.read_text(encoding="utf-8")
+    update_pattern = re.compile(r'(?m)^    void updateParams\(\) \{\n.*?^    \}', re.S)
+    update_method = '''    void updateParams() {
+        if ((preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).getfileExperimentalParams)
+                && !forceSmallChunk) {
+            downloadChunkSizeBig = 1024 * 512;
+            maxDownloadRequests = 8;
+            maxDownloadRequestsBig = 8;
+        } else {
+            downloadChunkSizeBig = 1024 * 128;
+            maxDownloadRequests = 4;
+            maxDownloadRequestsBig = 4;
+        }
+
+        int razDownloadMode = RazFeaturePreferences.getDownloadSpeedMode();
         if (razDownloadMode > 0 && !forceSmallChunk) {
             downloadChunkSizeBig = razDownloadMode == 2 ? 1024 * 512 : 1024 * 256;
             maxDownloadRequests = 8;
             maxDownloadRequestsBig = 8;
-        }'''
-    replace_once(download, old_download_boost, new_download_boost, "safe high-throughput download preset")
+        }
+        maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig);
+    }'''
+    download_source, method_count = update_pattern.subn(update_method, download_source, count=1)
+    if method_count != 1:
+        raise RuntimeError("Could not replace FileLoadOperation.updateParams() safely")
+    download.write_text(download_source, encoding="utf-8")
     updated_download = download.read_text(encoding="utf-8")
     if "maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig);" not in updated_download:
         raise RuntimeError("Native CDN part calculation was unexpectedly changed")
