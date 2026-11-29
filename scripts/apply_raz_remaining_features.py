@@ -40,8 +40,10 @@ TRANSLATOR_SOURCE = r'''package org.telegram.messenger;
 
 import android.app.ProgressDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.text.TextUtils;
 import android.app.AlertDialog;
+import android.widget.Toast;
 
 import com.google.mlkit.nl.languageid.LanguageIdentification;
 import com.google.mlkit.nl.languageid.LanguageIdentifier;
@@ -57,8 +59,39 @@ import java.util.Locale;
 
 public final class RazLocalTranslator {
     private static final int MAX_MESSAGES = 35;
+    private static final String PREFS = "raz_local_translation";
 
     private RazLocalTranslator() {}
+
+    public static void showLanguagePicker(Context context) {
+        if (context == null) return;
+        List<String> languages = TranslateLanguage.getAllLanguages();
+        Locale appLocale = LocaleController.getInstance().getCurrentLocale();
+        if (appLocale == null) appLocale = Locale.getDefault();
+        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String selected = preferences.getString("target_language", appLocale.getLanguage());
+        String[] labels = new String[languages.size()];
+        int selectedIndex = -1;
+        for (int i = 0; i < languages.size(); i++) {
+            String code = languages.get(i);
+            String display = new Locale(code).getDisplayName(appLocale);
+            labels[i] = (TextUtils.isEmpty(display) ? code : display) + " (" + code + ")";
+            if (code.equals(selected)) selectedIndex = i;
+        }
+        new AlertDialog.Builder(context)
+                .setTitle("Translate with Google · Target language")
+                .setSingleChoiceItems(labels, selectedIndex, (dialog, which) -> {
+                    if (which >= 0 && which < languages.size()) {
+                        String code = languages.get(which);
+                        preferences.edit().putString("target_language", code).apply();
+                        Toast.makeText(context, "Translation language: " + labels[which],
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
 
     public static void translateMessage(Context context, MessageObject message, String targetLanguage) {
         ArrayList<MessageObject> selected = new ArrayList<>();
@@ -68,6 +101,9 @@ public final class RazLocalTranslator {
 
     public static void translateConversation(Context context, List<MessageObject> source, String targetLanguage) {
         if (context == null || source == null || source.isEmpty()) return;
+        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String configuredTarget = preferences.getString("target_language", targetLanguage);
+        if (!TextUtils.isEmpty(configuredTarget)) targetLanguage = configuredTarget;
         String target = TranslateLanguage.fromLanguageTag(
                 TextUtils.isEmpty(targetLanguage) ? Locale.getDefault().getLanguage() : targetLanguage);
         if (target == null) {
@@ -454,13 +490,36 @@ def main() -> int:
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
 
     # Label the existing top-of-chat control for the local translation implementation.
+    # The secondary icon opens the ML Kit language selector while local mode is active.
+    replace_once(translate_button,
+            '''        menuView.setOnClickListener(e -> {
+            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+            if (UserConfig.getInstance(currentAccount).isPremium() || chat != null && chat.autotranslation) {
+                onMenuClick();
+            } else {
+                onCloseClick();
+            }
+        });''',
+            '''        menuView.setOnClickListener(e -> {
+            if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
+                RazLocalTranslator.showLanguagePicker(getContext());
+                return;
+            }
+            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+            if (UserConfig.getInstance(currentAccount).isPremium() || chat != null && chat.autotranslation) {
+                onMenuClick();
+            } else {
+                onCloseClick();
+            }
+        });''',
+            "local translation target language button");
     if "import org.telegram.messenger.RazFeaturePreferences;" not in translate_button.read_text(encoding="utf-8"):
         insert_after_once(translate_button, "package org.telegram.ui.Components;",
                 "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "translate button local preference import")
     insert_at_method_start(translate_button, r'\bpublic\s+void\s+updateText\s*\(\s*\)\s*\{',
             '''        if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
             textView.setText(TextUtils.concat(translateIcon, " ", "Translate with Google"));
-            menuView.setImageResource(R.drawable.msg_close);
+            menuView.setImageResource(R.drawable.msg_language);
             return;
         }''', "local translation button attribution label")
 
@@ -641,6 +700,8 @@ def main() -> int:
         (archive, "LIMIT 100 OFFSET "),
         (archive, "showPage(context, offset + 100)"),
         (messenger / "RazLocalTranslator.java", "translator.downloadModelIfNeeded"),
+        (messenger / "RazLocalTranslator.java", "showLanguagePicker"),
+        (translate_button, "RazLocalTranslator.showLanguagePicker(getContext())"),
         (gradle, "com.google.mlkit:translate:17.0.3"),
     ]
     for path, needle in checks:
