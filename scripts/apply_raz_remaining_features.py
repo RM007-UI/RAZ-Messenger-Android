@@ -883,7 +883,7 @@ def main() -> int:
     checks = [
         (locale, "RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarMode)"),
         (locale, "RazCalendarUtils.formatChatDate(date, checkYear, razCalendarMode)"),
-        (chat, "RazLocalTranslator.translateConversation(getParentActivity(), messages"),
+        (chat, "RazLocalTranslator.toggleConversationInline(getParentActivity(), messages"),
         (chat, "OPTION_TRANSLATE_LOCAL"),
         (chat, "RazLocalTranslator.translateMessage(getParentActivity(), selectedObject"),
         (tabs, 'RazFeaturePreferences.isEnabled("hide_bottom_contacts")'),
@@ -895,7 +895,7 @@ def main() -> int:
         (messenger / "RazLocalTranslator.java", "isDialogTranslated"),
         (dialog, "RazLocalTranslator.showLanguagePicker(context)"),
         (messenger / "RazLocalTranslator.java", "showLanguagePicker"),
-        (translate_button, "RazLocalTranslator.showLanguagePicker(getContext())"),
+        (translate_button, 'String localLabel = RazLocalTranslator.isDialogTranslated(dialogId) ? "Show original" : "Translate with Google";'),
         (gradle, "com.google.mlkit:translate:17.0.3"),
     ]
     for path, needle in checks:
@@ -904,8 +904,8 @@ def main() -> int:
 
     print("Applied additional native RAZ features:")
     print("  - Jalali / Hijri dates across chat date headers, small dates, media dates and year-month labels")
-    print("  - On-device ML Kit message and conversation translation (no Telegram Premium gate, no Telegram cloud translation RPC)")
-    print("  - Local translation bar in conversations and per-message Translate locally action")
+    print("  - On-device ML Kit translation in message bubbles with show-original toggle (no Telegram Premium gate)")
+    print("  - RAZ Management target-language picker and per-message Translate with Google action")
     print("  - Individually hide Contacts, Calls/Settings and Profile bottom tabs")
     print("  - Paginated edit history (100 entries per page, no storage row cap)")
     return 0
