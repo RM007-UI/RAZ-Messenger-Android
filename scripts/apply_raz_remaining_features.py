@@ -495,7 +495,7 @@ public final class RazIdDateEstimator {
         }
         SimpleDateFormat formatter = new SimpleDateFormat("MM/yyyy", Locale.ENGLISH);
         formatter.setTimeZone(TimeZone.getTimeZone("UTC"));
-        return "≈ " + formatter.format(estimatedTime);
+        return "≈ " + formatter.format(new java.util.Date(estimatedTime));
     }
 }
 '''
