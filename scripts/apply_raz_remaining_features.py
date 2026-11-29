@@ -980,7 +980,7 @@ def main() -> int:
         }
 
 '''
-    insert_after_once(archive, count_anchor, count_addition + count_anchor, "edit history count")
+    replace_once(archive, count_anchor, count_addition + count_anchor, "edit history count")
     old_buttons = '''                .setPositiveButton("Clear edit history", (dialog, which) -> {
                     try {
                         archive.getWritableDatabase().delete(TABLE, null, null);
