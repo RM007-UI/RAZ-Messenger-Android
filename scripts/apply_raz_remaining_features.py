@@ -1,0 +1,648 @@
+#!/usr/bin/env python3
+"""Additional native RAZ fixes/features applied to the pinned Telegram source."""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+
+def replace_once(path: Path, old: str, new: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    if old in source:
+        source = source.replace(old, new, 1)
+    elif new not in source:
+        raise RuntimeError(f"Could not locate anchor for {label}: {path}")
+    path.write_text(source, encoding="utf-8")
+
+
+def insert_after_once(path: Path, anchor: str, addition: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    if addition.strip() in source:
+        return
+    if source.count(anchor) != 1:
+        raise RuntimeError(f"Expected one anchor for {label}; found {source.count(anchor)} in {path}")
+    path.write_text(source.replace(anchor, anchor + addition, 1), encoding="utf-8")
+
+
+def insert_at_method_start(path: Path, signature: str, body: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    if body.strip() in source:
+        return
+    matches = list(re.finditer(signature, source, re.MULTILINE))
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected exactly one method for {label}; found {len(matches)}")
+    match = matches[0]
+    path.write_text(source[:match.end()] + "\n" + body + "\n" + source[match.end():], encoding="utf-8")
+
+
+TRANSLATOR_SOURCE = r'''package org.telegram.messenger;
+
+import android.app.ProgressDialog;
+import android.content.Context;
+import android.text.TextUtils;
+import android.app.AlertDialog;
+
+import com.google.mlkit.nl.languageid.LanguageIdentification;
+import com.google.mlkit.nl.languageid.LanguageIdentifier;
+import com.google.mlkit.nl.translate.DownloadConditions;
+import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.Translation;
+import com.google.mlkit.nl.translate.Translator;
+import com.google.mlkit.nl.translate.TranslatorOptions;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public final class RazLocalTranslator {
+    private static final int MAX_MESSAGES = 35;
+
+    private RazLocalTranslator() {}
+
+    public static void translateMessage(Context context, MessageObject message, String targetLanguage) {
+        ArrayList<MessageObject> selected = new ArrayList<>();
+        if (message != null) selected.add(message);
+        translateConversation(context, selected, targetLanguage);
+    }
+
+    public static void translateConversation(Context context, List<MessageObject> source, String targetLanguage) {
+        if (context == null || source == null || source.isEmpty()) return;
+        String target = TranslateLanguage.fromLanguageTag(
+                TextUtils.isEmpty(targetLanguage) ? Locale.getDefault().getLanguage() : targetLanguage);
+        if (target == null) {
+            new AlertDialog.Builder(context)
+                    .setTitle("RAZ Local Translation")
+                    .setMessage("The selected app language is not supported by the on-device translation model.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
+        ArrayList<Entry> entries = new ArrayList<>();
+        for (int i = source.size() - 1; i >= 0 && entries.size() < MAX_MESSAGES; i--) {
+            MessageObject message = source.get(i);
+            if (message == null || message.messageOwner == null || message.isOut()
+                    || message.isEphemeral() || message.isSponsored()) continue;
+            String value = message.messageOwner.message;
+            if (TextUtils.isEmpty(value)) value = message.caption;
+            if (TextUtils.isEmpty(value)) continue;
+            entries.add(new Entry(message.getId(), value));
+        }
+        if (entries.isEmpty()) {
+            new AlertDialog.Builder(context)
+                    .setTitle("RAZ Local Translation")
+                    .setMessage("There are no incoming text messages available to translate in the loaded chat history.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
+        ProgressDialog progress = new ProgressDialog(context);
+        progress.setMessage("Translating on this device…");
+        progress.setIndeterminate(true);
+        progress.setCancelable(true);
+        progress.show();
+
+        ArrayList<String> translated = new ArrayList<>();
+        translateNext(context, entries, 0, target, translated, progress);
+    }
+
+    private static void translateNext(Context context, ArrayList<Entry> entries, int index,
+                                      String target, ArrayList<String> translated,
+                                      ProgressDialog progress) {
+        if (index >= entries.size()) {
+            if (progress.isShowing()) progress.dismiss();
+            if (progress.getContext() == null) return;
+            StringBuilder output = new StringBuilder();
+            for (int i = 0; i < entries.size(); i++) {
+                Entry entry = entries.get(i);
+                output.append("Message #").append(entry.id).append('\n')
+                        .append(entry.source).append('\n')
+                        .append("→ ").append(translated.get(i)).append("\n\n");
+            }
+            new AlertDialog.Builder(context)
+                    .setTitle("RAZ · On-device translations")
+                    .setMessage(output.toString().trim())
+                    .setPositiveButton("Close", null)
+                    .show();
+            return;
+        }
+        if (!progress.isShowing()) return;
+
+        Entry entry = entries.get(index);
+        LanguageIdentifier identifier = LanguageIdentification.getClient();
+        identifier.identifyLanguage(entry.source)
+                .addOnSuccessListener(sourceTag -> {
+                    identifier.close();
+                    String sourceLanguage = TranslateLanguage.fromLanguageTag(sourceTag);
+                    if (sourceLanguage == null || "und".equals(sourceTag)) {
+                        translated.add("[Language not detected]");
+                        translateNext(context, entries, index + 1, target, translated, progress);
+                        return;
+                    }
+                    if (sourceLanguage.equals(target)) {
+                        translated.add("[Already in the selected language]\n" + entry.source);
+                        translateNext(context, entries, index + 1, target, translated, progress);
+                        return;
+                    }
+                    TranslatorOptions options = new TranslatorOptions.Builder()
+                            .setSourceLanguage(sourceLanguage)
+                            .setTargetLanguage(target)
+                            .build();
+                    Translator translator = Translation.getClient(options);
+                    translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                            .addOnSuccessListener(unused -> translator.translate(entry.source)
+                                    .addOnSuccessListener(result -> {
+                                        translator.close();
+                                        translated.add(result);
+                                        translateNext(context, entries, index + 1, target, translated, progress);
+                                    })
+                                    .addOnFailureListener(error -> {
+                                        translator.close();
+                                        translated.add("[Translation failed: " + safeMessage(error) + "]");
+                                        translateNext(context, entries, index + 1, target, translated, progress);
+                                    }))
+                            .addOnFailureListener(error -> {
+                                translator.close();
+                                translated.add("[Model download failed: " + safeMessage(error) + "]");
+                                translateNext(context, entries, index + 1, target, translated, progress);
+                            });
+                })
+                .addOnFailureListener(error -> {
+                    identifier.close();
+                    translated.add("[Language detection failed: " + safeMessage(error) + "]");
+                    translateNext(context, entries, index + 1, target, translated, progress);
+                });
+    }
+
+    private static String safeMessage(Exception error) {
+        return error == null || TextUtils.isEmpty(error.getLocalizedMessage())
+                ? "unknown error" : error.getLocalizedMessage();
+    }
+
+    private static final class Entry {
+        final int id;
+        final String source;
+        Entry(int id, String source) {
+            this.id = id;
+            this.source = source;
+        }
+    }
+}
+'''
+
+
+CALENDAR_SOURCE = r'''package org.telegram.messenger;
+
+import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.chrono.HijrahDate;
+import java.time.temporal.ChronoField;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+public final class RazCalendarUtils {
+    private static final String[] JALALI_FA = {
+            "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+            "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
+    };
+    private static final String[] JALALI_EN = {
+            "Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar",
+            "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand"
+    };
+    private static final String[] HIJRI_FA = {
+            "محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول",
+            "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"
+    };
+    private static final String[] HIJRI_EN = {
+            "Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Awwal",
+            "Jumada al-Thani", "Rajab", "Shaban", "Ramadan", "Shawwal", "Dhul Qadah", "Dhul Hijjah"
+    };
+    private static final String[] GREGORIAN_EN = {
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+    };
+    private static final String[] GREGORIAN_FA = {
+            "ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
+            "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"
+    };
+
+    private RazCalendarUtils() {}
+
+    private static boolean rtl() {
+        return LocaleController.isRTL;
+    }
+
+    private static Parts parts(long epochSeconds, int mode) {
+        long millis = epochSeconds * 1000L;
+        if (mode == 1) {
+            HijrahDate date = HijrahDate.from(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
+            return new Parts(date.get(ChronoField.YEAR), date.get(ChronoField.MONTH_OF_YEAR),
+                    date.get(ChronoField.DAY_OF_MONTH));
+        } else if (mode == 2) {
+            Calendar date = Calendar.getInstance();
+            date.setTimeInMillis(millis);
+            int[] jalali = gregorianToJalali(date.get(Calendar.YEAR),
+                    date.get(Calendar.MONTH) + 1, date.get(Calendar.DAY_OF_MONTH));
+            return new Parts(jalali[0], jalali[1], jalali[2]);
+        }
+        Calendar date = Calendar.getInstance();
+        date.setTimeInMillis(millis);
+        return new Parts(date.get(Calendar.YEAR), date.get(Calendar.MONTH) + 1,
+                date.get(Calendar.DAY_OF_MONTH));
+    }
+
+    private static String monthName(int month, int mode) {
+        if (month < 1 || month > 12) return "";
+        if (mode == 1) return (rtl() ? HIJRI_FA : HIJRI_EN)[month - 1];
+        if (mode == 2) return (rtl() ? JALALI_FA : JALALI_EN)[month - 1];
+        return (rtl() ? GREGORIAN_FA : GREGORIAN_EN)[month - 1];
+    }
+
+    private static String time(long epochSeconds) {
+        Locale locale = LocaleController.getInstance().getCurrentLocale();
+        if (locale == null) locale = Locale.getDefault();
+        String pattern = LocaleController.is24HourFormat ? "HH:mm" : "h:mm a";
+        return new SimpleDateFormat(pattern, locale).format(new Date(epochSeconds * 1000L));
+    }
+
+    private static boolean sameDay(long left, long right) {
+        Calendar a = Calendar.getInstance();
+        Calendar b = Calendar.getInstance();
+        a.setTimeInMillis(left * 1000L);
+        b.setTimeInMillis(right * 1000L);
+        return a.get(Calendar.ERA) == b.get(Calendar.ERA)
+                && a.get(Calendar.YEAR) == b.get(Calendar.YEAR)
+                && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
+    }
+
+    private static String relativePrefix(boolean today) {
+        return LocaleController.getString(today ? org.telegram.messenger.R.string.ShortToday
+                : org.telegram.messenger.R.string.Yesterday);
+    }
+
+    public static String formatYearMonth(long epochSeconds, boolean alwaysShowYear, int mode) {
+        if (mode == 0) return null;
+        Parts value = parts(epochSeconds, mode);
+        Parts now = parts(System.currentTimeMillis() / 1000L, mode);
+        String month = monthName(value.month, mode);
+        return !alwaysShowYear && value.year == now.year ? month : month + " " + value.year;
+    }
+
+    public static String formatDayMonth(long epochSeconds, boolean alwaysShowYear, int mode) {
+        if (mode == 0) return null;
+        Parts value = parts(epochSeconds, mode);
+        Parts now = parts(System.currentTimeMillis() / 1000L, mode);
+        String result = value.day + " " + monthName(value.month, mode);
+        return alwaysShowYear || value.year != now.year ? result + " " + value.year : result;
+    }
+
+    public static String formatChatDate(long epochSeconds, boolean alwaysShowYear, int mode) {
+        if (mode == 0) return null;
+        Parts value = parts(epochSeconds, mode);
+        Parts now = parts(System.currentTimeMillis() / 1000L, mode);
+        String result = value.day + " " + monthName(value.month, mode);
+        return alwaysShowYear || value.year != now.year ? result + ", " + value.year : result;
+    }
+
+    public static String formatShortDate(long epochSeconds, boolean withToday, int mode) {
+        if (mode == 0) return null;
+        long now = System.currentTimeMillis() / 1000L;
+        if (sameDay(epochSeconds, now)) {
+            return withToday ? relativePrefix(true) : time(epochSeconds);
+        }
+        if (sameDay(epochSeconds, now - 86400L)) return relativePrefix(false);
+        Parts value = parts(epochSeconds, mode);
+        Parts current = parts(now, mode);
+        String date = value.day + " " + monthName(value.month, mode);
+        return value.year == current.year ? date : date + " " + value.year;
+    }
+
+    public static String formatWithTime(long epochSeconds, boolean shortFormat, int mode) {
+        if (mode == 0) return null;
+        long now = System.currentTimeMillis() / 1000L;
+        String clock = time(epochSeconds);
+        if (sameDay(epochSeconds, now)) {
+            return LocaleController.formatString(org.telegram.messenger.R.string.TodayAtFormatted, clock);
+        }
+        if (sameDay(epochSeconds, now - 86400L)) {
+            return LocaleController.formatString(org.telegram.messenger.R.string.YesterdayAtFormatted, clock);
+        }
+        Parts value = parts(epochSeconds, mode);
+        Parts current = parts(now, mode);
+        String date = value.day + " " + monthName(value.month, mode);
+        if (!shortFormat || value.year != current.year) date += " " + value.year;
+        return date + ", " + clock;
+    }
+
+    private static int[] gregorianToJalali(int gy, int gm, int gd) {
+        int[] gdm = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+        int gy2 = gm > 2 ? gy + 1 : gy;
+        int dayNo = 355666 + 365 * gy + (gy2 + 3) / 4
+                - (gy2 + 99) / 100 + (gy2 + 399) / 400 + gd + gdm[gm - 1];
+        int jy = -1595 + 33 * (dayNo / 12053);
+        dayNo %= 12053;
+        jy += 4 * (dayNo / 1461);
+        dayNo %= 1461;
+        if (dayNo > 365) {
+            jy += (dayNo - 1) / 365;
+            dayNo = (dayNo - 1) % 365;
+        }
+        int jm;
+        int jd;
+        if (dayNo < 186) {
+            jm = 1 + dayNo / 31;
+            jd = 1 + dayNo % 31;
+        } else {
+            jm = 7 + (dayNo - 186) / 30;
+            jd = 1 + (dayNo - 186) % 30;
+        }
+        return new int[]{jy, jm, jd};
+    }
+
+    private static final class Parts {
+        final int year;
+        final int month;
+        final int day;
+        Parts(int year, int month, int day) {
+            this.year = year;
+            this.month = month;
+            this.day = day;
+        }
+    }
+}
+'''
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("Usage: python3 scripts/apply_raz_remaining_features.py <telegram-source-dir>")
+        return 2
+    upstream = Path(sys.argv[1]).resolve()
+    if not upstream.is_dir():
+        raise SystemExit(f"Telegram source checkout not found: {upstream}")
+
+    java = upstream / "TMessagesProj/src/main/java"
+    messenger = java / "org/telegram/messenger"
+    ui = java / "org/telegram/ui"
+    locale = messenger / "LocaleController.java"
+    chat = ui / "ChatActivity.java"
+    tabs = ui / "MainTabsActivity.java"
+    dialog = ui / "RazFeaturesDialog.java"
+    archive = messenger / "RazMessageArchive.java"
+    gradle = upstream / "TMessagesProj/build.gradle"
+
+    for file in (locale, chat, tabs, dialog, archive, gradle):
+        if not file.is_file():
+            raise SystemExit("Missing expected pinned Telegram/RAZ file: " + str(file))
+
+    # Replace the earlier month-heading-only converter with one shared date converter
+    # and route every major chat/date formatter through it.
+    (messenger / "RazCalendarUtils.java").write_text(CALENDAR_SOURCE, encoding="utf-8")
+    for pattern, body, label in [
+        (r'\bpublic\s+static\s+String\s+formatYearMont\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatYearMonth(date, alwaysShowYear, razCalendarMode);''',
+         "full calendar year-month headings"),
+        (r'\bpublic\s+static\s+String\s+formatYearMonthDay\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatDayMonth(date, alwaysShowYear, razCalendarMode);''',
+         "full calendar day-month headings"),
+        (r'\bpublic\s+static\s+String\s+formatDateChat\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatChatDate(date, checkYear, razCalendarMode);''',
+         "chat date labels"),
+        (r'\bpublic\s+static\s+String\s+formatSmallDateChat\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatChatDate(date, full, razCalendarMode);''',
+         "small chat date labels"),
+        (r'\bpublic\s+static\s+String\s+formatDate\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatShortDate(date, withToday, razCalendarMode);''',
+         "media and dialog date labels"),
+        (r'\bpublic\s+static\s+String\s+formatDateAudio\s*\(\s*long\s+\w+\s*,\s*boolean\s+\w+\s*\)\s*\{',
+         '''        int razCalendarMode = RazFeaturePreferences.getInt("custom_calendar_mode", 0);
+        if (razCalendarMode != 0) return RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarMode);''',
+         "audio date labels"),
+    ]:
+        insert_at_method_start(locale, pattern, body, label)
+
+    # ML Kit runs locally after the language-pair models are downloaded; never pretends
+    # the user's Telegram account is Premium and never invokes Telegram's cloud translate RPC.
+    source = gradle.read_text(encoding="utf-8")
+    if "com.google.mlkit:translate:17.0.3" not in source:
+        if source.count("dependencies {") != 1:
+            raise RuntimeError("Could not uniquely locate the Telegram library dependencies block")
+        source = source.replace("dependencies {",
+                "dependencies {\n    implementation 'com.google.mlkit:translate:17.0.3'", 1)
+        gradle.write_text(source, encoding="utf-8")
+    (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
+
+    # Add a message-level local translation action, retaining Telegram's normal translate action.
+    chat_source = chat.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazLocalTranslator;" not in chat_source:
+        insert_after_once(chat, "import org.telegram.messenger.RazFeaturePreferences;",
+                "\nimport org.telegram.messenger.RazLocalTranslator;", "local translation import")
+    if "OPTION_TRANSLATE_LOCAL = 120" not in chat.read_text(encoding="utf-8"):
+        replace_once(chat, "    public final static int OPTION_SEND_MONEY = 117;",
+                "    public final static int OPTION_SEND_MONEY = 117;\n    public final static int OPTION_TRANSLATE_LOCAL = 120;",
+                "local translation menu action id")
+    menu_anchor = "        final boolean isEphemeralFromBot = isEphemeral && !message.isOut();"
+    menu_addition = '''
+        if (message != null && message.messageOwner != null && !message.isOut()
+                && !message.isEphemeral() && !message.isSponsored()
+                && !TextUtils.isEmpty(message.messageOwner.message)) {
+            items.add("Translate locally");
+            options.add(OPTION_TRANSLATE_LOCAL);
+            icons.add(R.drawable.msg_translate);
+        }
+'''
+    insert_after_once(chat, menu_anchor, menu_addition, "local message translation menu item")
+    replace_once(chat, "            case OPTION_RETRY: {",
+            '''            case OPTION_TRANSLATE_LOCAL: {
+                RazLocalTranslator.translateMessage(getParentActivity(), selectedObject,
+                        LocaleController.getInstance().getCurrentLocale().getLanguage());
+                break;
+            }
+            case OPTION_RETRY: {''',
+            "local message translation handler")
+
+    # Convert the existing top-of-chat translation button into an on-device conversation action.
+    native_translate_click = '''                if (getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation) {
+                    getMessagesController().getTranslateController().toggleTranslatingDialog(getDialogId());
+                } else {
+                    MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dialog_show_translate_count" + getDialogId(), 14).commit();
+                    showDialog(new PremiumFeatureBottomSheet(ChatActivity.this, PremiumPreviewFragment.PREMIUM_FEATURE_TRANSLATIONS, false));
+                }
+                updateTopPanel(true);'''
+    local_translate_click = '''                RazLocalTranslator.translateConversation(getParentActivity(), messages,
+                        LocaleController.getInstance().getCurrentLocale().getLanguage());
+                updateTopPanel(true);'''
+    replace_once(chat, native_translate_click, local_translate_click, "local conversation translation button")
+    replace_once(chat,
+            '''                MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dialog_show_translate_count" + getDialogId(), 140).commit();
+                updateTopPanel(true);''',
+            '''                RazFeaturePreferences.setEnabled("local_live_translation", false);
+                updateTopPanel(true);''',
+            "close local translation bar")
+    native_show = '''        boolean showTranslate = (
+            getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
+                getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
+                !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
+        ) || DEBUG_TOP_PANELS;'''
+    local_show = '''        boolean showTranslate = RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)
+                || (
+                    getUserConfig().isPremium() || currentChat != null && currentChat.autotranslation ?
+                        getMessagesController().getTranslateController().isDialogTranslatable(getDialogId()) && !getMessagesController().getTranslateController().isTranslateDialogHidden(getDialogId()) :
+                        !getMessagesController().premiumFeaturesBlocked() && preferences.getInt("dialog_show_translate_count" + did, 5) <= 0
+                ) || DEBUG_TOP_PANELS;'''
+    replace_once(chat, native_show, local_show, "show local translation bar without Telegram Premium")
+
+    # Expose local translation and independent bottom-tab controls in RAZ settings.
+    labels_anchor = '''                "Show profile ID and active DC",
+                "Always show Proxy in overflow menu",'''
+    labels_new = '''                "Show profile ID and active DC",
+                "Show local chat translation bar (on-device, no Telegram Premium)",
+                "Hide Contacts bottom tab",
+                "Hide Calls / Settings bottom tab",
+                "Hide Profile bottom tab",
+                "Always show Proxy in overflow menu",'''
+    replace_once(dialog, labels_anchor, labels_new, "new RAZ feature labels")
+    keys_anchor = '''                "show_profile_id_dc",
+                "always_show_proxy",'''
+    keys_new = '''                "show_profile_id_dc",
+                "local_live_translation",
+                "hide_bottom_contacts",
+                "hide_bottom_calls_settings",
+                "hide_bottom_profile",
+                "always_show_proxy",'''
+    replace_once(dialog, keys_anchor, keys_new, "new RAZ feature preference keys")
+    checked_anchor = '''            } else if ("show_deleted_private".equals(keys[i])
+                    || "show_deleted_groups".equals(keys[i])
+                    || "show_deleted_channels".equals(keys[i])) {'''
+    checked_new = '''            } else if ("local_live_translation".equals(keys[i])) {
+                checked[i] = RazFeaturePreferences.isEnabledOrDefault(keys[i], true);
+            } else if ("show_deleted_private".equals(keys[i])
+                    || "show_deleted_groups".equals(keys[i])
+                    || "show_deleted_channels".equals(keys[i])) {'''
+    replace_once(dialog, checked_anchor, checked_new, "local translation default setting")
+
+    # Apply tab-specific visibility on every native tabs layout pass.
+    tabs_source = tabs.read_text(encoding="utf-8")
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in tabs_source:
+        insert_after_once(tabs, "import org.telegram.messenger.R;",
+                "\nimport org.telegram.messenger.RazFeaturePreferences;", "tab visibility preference import")
+    tab_position_anchor = '''        tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void checkUi_callTabVisible(boolean callTabsVisible, boolean animated) {
+        if (tabsView != null) {
+            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callTabsVisible, animated);
+            tabsView.setViewVisible(tabs[INDEX_CALLS], callTabsVisible, animated);
+        }
+    }'''
+    tab_position_new = '''        tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+        if (tabs != null && tabs.length > INDEX_PROFILE) {
+            tabsView.setViewVisible(tabs[INDEX_CONTACTS],
+                    !RazFeaturePreferences.isEnabled("hide_bottom_contacts"), false);
+            tabsView.setViewVisible(tabs[INDEX_PROFILE],
+                    !RazFeaturePreferences.isEnabled("hide_bottom_profile"), false);
+        }
+    }
+
+    private void checkUi_callTabVisible(boolean callTabsVisible, boolean animated) {
+        if (tabsView != null) {
+            boolean hideCallsAndSettings = RazFeaturePreferences.isEnabled("hide_bottom_calls_settings");
+            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callTabsVisible && !hideCallsAndSettings, animated);
+            tabsView.setViewVisible(tabs[INDEX_CALLS], callTabsVisible && !hideCallsAndSettings, animated);
+        }
+    }'''
+    replace_once(tabs, tab_position_anchor, tab_position_new, "individual bottom tabs")
+
+    # Add real paging to Edit History; storage remains uncapped and every 100-row page is reachable.
+    replace_once(archive,
+            "    public static void show(Context context) {\n        if (context == null) return;",
+            "    public static void show(Context context) { showPage(context, 0); }\n\n    private static void showPage(Context context, int offset) {\n        if (context == null) return;",
+            "edit history page entry")
+    replace_once(archive,
+            '''"SELECT dialog_id,message_id,kind,content,message_date FROM " + TABLE + " WHERE kind='Previous edit' ORDER BY _id DESC LIMIT 100",''',
+            '''"SELECT dialog_id,message_id,kind,content,message_date FROM " + TABLE + " WHERE kind='Previous edit' ORDER BY _id DESC LIMIT 100 OFFSET " + Math.max(0, offset),''',
+            "edit history page query")
+    count_anchor = '''        if (entries.isEmpty()) {
+            new AlertDialog.Builder(context)'''
+    count_addition = '''        int totalEntries = 0;
+        try {
+            Cursor countCursor = archive.getReadableDatabase().rawQuery(
+                    "SELECT COUNT(*) FROM " + TABLE + " WHERE kind='Previous edit'", null);
+            try {
+                if (countCursor.moveToFirst()) totalEntries = countCursor.getInt(0);
+            } finally {
+                countCursor.close();
+            }
+        } catch (Throwable error) {
+            FileLog.e(error);
+        }
+
+'''
+    insert_after_once(archive, count_anchor, count_addition + count_anchor, "edit history count")
+    old_buttons = '''                .setPositiveButton("Clear edit history", (dialog, which) -> {
+                    try {
+                        archive.getWritableDatabase().delete(TABLE, null, null);
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();'''
+    new_buttons = '''                .setPositiveButton(offset + entries.size() < totalEntries ? "Older →" : "Close", (dialog, which) -> {
+                    if (offset + entries.size() < totalEntries) showPage(context, offset + 100);
+                })
+                .setNeutralButton(offset > 0 ? "← Newer" : "Close", (dialog, which) -> {
+                    if (offset > 0) showPage(context, Math.max(0, offset - 100));
+                })
+                .setNegativeButton("Clear edit history", (dialog, which) -> {
+                    try {
+                        archive.getWritableDatabase().delete(TABLE, null, null);
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    }
+                })
+                .show();'''
+    replace_once(archive, old_buttons, new_buttons, "edit history pagination controls")
+
+    # Static verification prevents silently producing a partly patched source overlay.
+    checks = [
+        (locale, "RazCalendarUtils.formatWithTime(date, shortFormat, razCalendarMode)"),
+        (locale, "RazCalendarUtils.formatChatDate(date, checkYear, razCalendarMode)"),
+        (chat, "RazLocalTranslator.translateConversation(getParentActivity(), messages"),
+        (chat, "OPTION_TRANSLATE_LOCAL"),
+        (chat, "RazLocalTranslator.translateMessage(getParentActivity(), selectedObject"),
+        (tabs, 'RazFeaturePreferences.isEnabled("hide_bottom_contacts")'),
+        (tabs, 'RazFeaturePreferences.isEnabled("hide_bottom_profile")'),
+        (archive, "LIMIT 100 OFFSET "),
+        (archive, "showPage(context, offset + 100)"),
+        (messenger / "RazLocalTranslator.java", "translator.downloadModelIfNeeded"),
+        (gradle, "com.google.mlkit:translate:17.0.3"),
+    ]
+    for path, needle in checks:
+        if needle not in path.read_text(encoding="utf-8"):
+            raise RuntimeError(f"Verification failed: {needle} in {path}")
+
+    print("Applied additional native RAZ features:")
+    print("  - Jalali / Hijri dates across chat date headers, small dates, media dates and year-month labels")
+    print("  - On-device ML Kit message and conversation translation (no Telegram Premium gate, no Telegram cloud translation RPC)")
+    print("  - Local translation bar in conversations and per-message Translate locally action")
+    print("  - Individually hide Contacts, Calls/Settings and Profile bottom tabs")
+    print("  - Paginated edit history (100 entries per page, no storage row cap)")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RuntimeError) as exc:
+        print("ERROR: " + str(exc), file=sys.stderr)
+        raise SystemExit(1)
