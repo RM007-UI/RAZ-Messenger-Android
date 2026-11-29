@@ -10,6 +10,7 @@ on:
       - '.github/workflows/build-android.yml'
       - 'scripts/apply_branding.py'
       - 'scripts/apply_raz_extra_features.py'
+      - 'scripts/apply_raz_remaining_features.py'
       - 'config/brand.json'
       - 'assets/icons/**'
 
@@ -105,6 +106,9 @@ jobs:
       - name: Apply native RAZ privacy features
         run: python3 scripts/apply_raz_extra_features.py upstream
 
+      - name: Apply remaining native RAZ features
+        run: python3 scripts/apply_raz_remaining_features.py upstream
+
       - name: Set a unique RAZ app version for this build
         shell: bash
         run: |
@@ -193,6 +197,7 @@ jobs:
           cp config/brand.json "$overlay/config/"
           cp scripts/apply_branding.py "$overlay/scripts/"
           cp scripts/apply_raz_extra_features.py "$overlay/scripts/"
+          cp scripts/apply_raz_remaining_features.py "$overlay/scripts/"
           cp README.md LICENSE THIRD_PARTY_NOTICES.md BUILD_STATUS_FA.md "$overlay/"
           printf '%s\n' \
             'RAZ - یادداشت امضای نسخه آزمایشی' \
