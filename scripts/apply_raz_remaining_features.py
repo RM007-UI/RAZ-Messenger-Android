@@ -671,7 +671,7 @@ def main() -> int:
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
     if "import org.telegram.messenger.RazLocalTranslator;" not in dialog.read_text(encoding="utf-8"):
         insert_after_once(dialog, "import org.telegram.messenger.RazDeletedMessageTools;",
-                "\\nimport org.telegram.messenger.RazLocalTranslator;", "RAZ management language-picker import")
+                "\nimport org.telegram.messenger.RazLocalTranslator;", "RAZ management language-picker import")
     replace_once(dialog,
             '''        final String[] actions = {
                 "Download speed",
@@ -704,7 +704,7 @@ def main() -> int:
     if "import org.telegram.messenger.RazLocalTranslator;" not in translate_button.read_text(encoding="utf-8"):
         insert_after_once(translate_button, "import org.telegram.messenger.RazFeaturePreferences;",
                 "\nimport org.telegram.messenger.RazLocalTranslator;", "translate button local translator import")
-    insert_at_method_start(translate_button, r'\\bpublic\\s+void\\s+updateText\\s*\\(\\s*\\)\\s*\\{',
+    insert_at_method_start(translate_button, r'\bpublic\s+void\s+updateText\s*\(\s*\)\s*\{',
             '''        if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
             String localLabel = RazLocalTranslator.isDialogTranslated(dialogId) ? "Show original" : "Translate with Google";
             textView.setText(TextUtils.concat(translateIcon, " ", localLabel));
