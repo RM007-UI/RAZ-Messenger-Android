@@ -492,7 +492,7 @@ def main() -> int:
     # Label the existing top-of-chat control for the local translation implementation.
     # The secondary icon opens the ML Kit language selector while local mode is active.
     insert_at_method_start(translate_button,
-            r'menuView\\.setOnClickListener\\s*\\(\\s*\\w+\\s*->\\s*\\{',
+            r'menuView\.setOnClickListener\s*\(\s*\w+\s*->\s*\{',
             '''            if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
                 RazLocalTranslator.showLanguagePicker(getContext());
                 return;
