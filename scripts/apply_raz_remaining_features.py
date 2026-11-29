@@ -120,8 +120,10 @@ public final class RazLocalTranslator {
                         .append(entry.source).append('\n')
                         .append("→ ").append(translated.get(i)).append("\n\n");
             }
+            output.append("\nPowered by Google Translate\n\n")
+                    .append("THIS SERVICE MAY CONTAIN TRANSLATIONS POWERED BY GOOGLE. GOOGLE DISCLAIMS ALL WARRANTIES RELATED TO THE TRANSLATIONS, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTIES OF ACCURACY, RELIABILITY, AND ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.");
             new AlertDialog.Builder(context)
-                    .setTitle("RAZ · On-device translations")
+                    .setTitle("Google Translate · On-device")
                     .setMessage(output.toString().trim())
                     .setPositiveButton("Close", null)
                     .show();
@@ -397,6 +399,7 @@ def main() -> int:
     java = upstream / "TMessagesProj/src/main/java"
     messenger = java / "org/telegram/messenger"
     ui = java / "org/telegram/ui"
+    translate_button = ui / "Components/TranslateButton.java"
     locale = messenger / "LocaleController.java"
     chat = ui / "ChatActivity.java"
     tabs = ui / "MainTabsActivity.java"
@@ -404,7 +407,7 @@ def main() -> int:
     archive = messenger / "RazMessageArchive.java"
     gradle = upstream / "TMessagesProj/build.gradle"
 
-    for file in (locale, chat, tabs, dialog, archive, gradle):
+    for file in (locale, chat, tabs, dialog, archive, gradle, translate_button):
         if not file.is_file():
             raise SystemExit("Missing expected pinned Telegram/RAZ file: " + str(file))
 
@@ -450,6 +453,17 @@ def main() -> int:
         gradle.write_text(source, encoding="utf-8")
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
 
+    # Label the existing top-of-chat control for the local translation implementation.
+    if "import org.telegram.messenger.RazFeaturePreferences;" not in translate_button.read_text(encoding="utf-8"):
+        insert_after_once(translate_button, "package org.telegram.ui.Components;",
+                "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "translate button local preference import")
+    insert_at_method_start(translate_button, r'\bpublic\s+void\s+updateText\s*\(\s*\)\s*\{',
+            '''        if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
+            textView.setText(TextUtils.concat(translateIcon, " ", "Translate with Google"));
+            menuView.setImageResource(R.drawable.msg_close);
+            return;
+        }''', "local translation button attribution label")
+
     # Add a message-level local translation action, retaining Telegram's normal translate action.
     chat_source = chat.read_text(encoding="utf-8")
     if "import org.telegram.messenger.RazLocalTranslator;" not in chat_source:
@@ -464,7 +478,7 @@ def main() -> int:
         if (message != null && message.messageOwner != null && !message.isOut()
                 && !message.isEphemeral() && !message.isSponsored()
                 && !TextUtils.isEmpty(message.messageOwner.message)) {
-            items.add("Translate locally");
+            items.add("Translate with Google");
             options.add(OPTION_TRANSLATE_LOCAL);
             icons.add(R.drawable.msg_translate);
         }
