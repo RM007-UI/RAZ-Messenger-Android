@@ -85,7 +85,7 @@ public final class RazLocalTranslator {
             if (message == null || message.messageOwner == null || message.isOut()
                     || message.isEphemeral() || message.isSponsored()) continue;
             String value = message.messageOwner.message;
-            if (TextUtils.isEmpty(value)) value = message.caption;
+            if (TextUtils.isEmpty(value) && message.caption != null) value = message.caption.toString();
             if (TextUtils.isEmpty(value)) continue;
             entries.add(new Entry(message.getId(), value));
         }
@@ -113,7 +113,6 @@ public final class RazLocalTranslator {
                                       ProgressDialog progress) {
         if (index >= entries.size()) {
             if (progress.isShowing()) progress.dismiss();
-            if (progress.getContext() == null) return;
             StringBuilder output = new StringBuilder();
             for (int i = 0; i < entries.size(); i++) {
                 Entry entry = entries.get(i);
@@ -279,6 +278,16 @@ public final class RazCalendarUtils {
                 && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
     }
 
+    private static boolean isYesterday(long epochSeconds) {
+        Calendar target = Calendar.getInstance();
+        target.setTimeInMillis(epochSeconds * 1000L);
+        Calendar yesterday = Calendar.getInstance();
+        yesterday.add(Calendar.DAY_OF_YEAR, -1);
+        return target.get(Calendar.ERA) == yesterday.get(Calendar.ERA)
+                && target.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR)
+                && target.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR);
+    }
+
     private static String relativePrefix(boolean today) {
         return LocaleController.getString(today ? org.telegram.messenger.R.string.ShortToday
                 : org.telegram.messenger.R.string.Yesterday);
@@ -314,7 +323,7 @@ public final class RazCalendarUtils {
         if (sameDay(epochSeconds, now)) {
             return withToday ? relativePrefix(true) : time(epochSeconds);
         }
-        if (sameDay(epochSeconds, now - 86400L)) return relativePrefix(false);
+        if (isYesterday(epochSeconds)) return relativePrefix(false);
         Parts value = parts(epochSeconds, mode);
         Parts current = parts(now, mode);
         String date = value.day + " " + monthName(value.month, mode);
@@ -328,7 +337,7 @@ public final class RazCalendarUtils {
         if (sameDay(epochSeconds, now)) {
             return LocaleController.formatString(org.telegram.messenger.R.string.TodayAtFormatted, clock);
         }
-        if (sameDay(epochSeconds, now - 86400L)) {
+        if (isYesterday(epochSeconds)) {
             return LocaleController.formatString(org.telegram.messenger.R.string.YesterdayAtFormatted, clock);
         }
         Parts value = parts(epochSeconds, mode);
