@@ -54,14 +54,34 @@ import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 public final class RazLocalTranslator {
     private static final int MAX_MESSAGES = 35;
     private static final String PREFS = "raz_local_translation";
+    private static final Map<MessageObject, CharSequence> ORIGINAL_TEXTS =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<Long> TRANSLATED_DIALOGS =
+            Collections.synchronizedSet(new HashSet<>());
 
     private RazLocalTranslator() {}
+
+    public static boolean isDialogTranslated(long dialogId) {
+        return TRANSLATED_DIALOGS.contains(dialogId);
+    }
+
+    private static String resolveTargetLanguage(Context context, String fallback) {
+        if (context == null) return fallback;
+        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String selected = preferences.getString("target_language", fallback);
+        return TextUtils.isEmpty(selected) ? Locale.getDefault().getLanguage() : selected;
+    }
 
     public static void showLanguagePicker(Context context) {
         if (context == null) return;
@@ -101,15 +121,11 @@ public final class RazLocalTranslator {
 
     public static void translateConversation(Context context, List<MessageObject> source, String targetLanguage) {
         if (context == null || source == null || source.isEmpty()) return;
-        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String configuredTarget = preferences.getString("target_language", targetLanguage);
-        if (!TextUtils.isEmpty(configuredTarget)) targetLanguage = configuredTarget;
-        String target = TranslateLanguage.fromLanguageTag(
-                TextUtils.isEmpty(targetLanguage) ? Locale.getDefault().getLanguage() : targetLanguage);
+        String target = TranslateLanguage.fromLanguageTag(resolveTargetLanguage(context, targetLanguage));
         if (target == null) {
             new AlertDialog.Builder(context)
                     .setTitle("RAZ Local Translation")
-                    .setMessage("The selected app language is not supported by the on-device translation model.")
+                    .setMessage("The selected language is not supported by the on-device translation model.")
                     .setPositiveButton("OK", null)
                     .show();
             return;
@@ -213,6 +229,160 @@ public final class RazLocalTranslator {
                 });
     }
 
+    public static void toggleConversationInline(Context context, List<MessageObject> source,
+                                                long dialogId, String targetLanguage, Runnable onChanged) {
+        if (context == null || source == null || source.isEmpty() || dialogId == 0) return;
+
+        if (TRANSLATED_DIALOGS.contains(dialogId)) {
+            restoreOriginals(source);
+            TRANSLATED_DIALOGS.remove(dialogId);
+            if (onChanged != null) AndroidUtilities.runOnUIThread(onChanged);
+            Toast.makeText(context, "Original messages restored", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String target = TranslateLanguage.fromLanguageTag(resolveTargetLanguage(context, targetLanguage));
+        if (target == null) {
+            Toast.makeText(context, "Selected translation language is not supported", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        ArrayList<Entry> entries = new ArrayList<>();
+        for (int i = source.size() - 1; i >= 0 && entries.size() < MAX_MESSAGES; i--) {
+            MessageObject message = source.get(i);
+            if (message == null || message.messageOwner == null || message.isOut()
+                    || message.isEphemeral() || message.isSponsored()
+                    || message.type != MessageObject.TYPE_TEXT
+                    || TextUtils.isEmpty(message.messageOwner.message)) {
+                continue;
+            }
+            entries.add(new Entry(message, message.messageOwner.message));
+        }
+        if (entries.isEmpty()) {
+            Toast.makeText(context, "No incoming text messages in the loaded history", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        SharedPreferences preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!preferences.getBoolean("disclaimer_shown", false)) {
+            String disclaimer = "Powered by Google Translate. This service may contain translations powered by Google. Google disclaims all warranties related to the translations, express or implied, including any warranties of accuracy, reliability, and any implied warranties of merchantability, fitness for a particular purpose and noninfringement.";
+            new AlertDialog.Builder(context)
+                    .setTitle("Google Translate")
+                    .setMessage(disclaimer + "\n\nContinue with on-device translation?")
+                    .setPositiveButton("Continue", (d, w) -> {
+                        preferences.edit().putBoolean("disclaimer_shown", true).apply();
+                        startInlineTranslation(context, entries, target, dialogId, onChanged);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        startInlineTranslation(context, entries, target, dialogId, onChanged);
+    }
+
+    private static void startInlineTranslation(Context context, ArrayList<Entry> entries,
+                                               String target, long dialogId, Runnable onChanged) {
+        ProgressDialog progress = new ProgressDialog(context);
+        progress.setMessage("Translating messages on this device…");
+        progress.setIndeterminate(true);
+        progress.setCancelable(true);
+        final boolean[] cancelled = {false};
+        progress.setOnCancelListener(dialog -> {
+            cancelled[0] = true;
+            restoreEntries(entries);
+            TRANSLATED_DIALOGS.remove(dialogId);
+            if (onChanged != null) AndroidUtilities.runOnUIThread(onChanged);
+        });
+        progress.show();
+        translateNextInline(context, entries, 0, target, progress, dialogId, onChanged, cancelled);
+    }
+
+    private static void restoreEntries(List<Entry> entries) {
+        for (Entry entry : entries) {
+            if (entry.message == null) continue;
+            CharSequence original = ORIGINAL_TEXTS.remove(entry.message);
+            if (original != null) {
+                entry.message.applyNewText(original);
+                entry.message.forceUpdate = true;
+            }
+        }
+    }
+
+    private static void restoreOriginals(List<MessageObject> source) {
+        for (MessageObject message : source) {
+            if (message == null) continue;
+            CharSequence original = ORIGINAL_TEXTS.remove(message);
+            if (original != null) {
+                message.applyNewText(original);
+                message.forceUpdate = true;
+            }
+        }
+    }
+
+    private static void translateNextInline(Context context, ArrayList<Entry> entries, int index,
+                                            String target, ProgressDialog progress, long dialogId,
+                                            Runnable onChanged, boolean[] cancelled) {
+        if (cancelled[0] || !progress.isShowing()) return;
+        if (index >= entries.size()) {
+            TRANSLATED_DIALOGS.add(dialogId);
+            progress.dismiss();
+            if (onChanged != null) AndroidUtilities.runOnUIThread(onChanged);
+            Toast.makeText(context, "Translated messages with Google on this device", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Entry entry = entries.get(index);
+        LanguageIdentifier identifier = LanguageIdentification.getClient();
+        identifier.identifyLanguage(entry.source)
+                .addOnSuccessListener(sourceTag -> {
+                    identifier.close();
+                    if (cancelled[0] || !progress.isShowing()) return;
+                    String sourceLanguage = TranslateLanguage.fromLanguageTag(sourceTag);
+                    if (sourceLanguage == null || "und".equals(sourceTag) || sourceLanguage.equals(target)) {
+                        translateNextInline(context, entries, index + 1, target, progress,
+                                dialogId, onChanged, cancelled);
+                        return;
+                    }
+                    TranslatorOptions options = new TranslatorOptions.Builder()
+                            .setSourceLanguage(sourceLanguage)
+                            .setTargetLanguage(target)
+                            .build();
+                    Translator translator = Translation.getClient(options);
+                    translator.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+                            .addOnSuccessListener(unused -> translator.translate(entry.source)
+                                    .addOnSuccessListener(result -> {
+                                        translator.close();
+                                        if (cancelled[0] || !progress.isShowing()) return;
+                                        AndroidUtilities.runOnUIThread(() -> {
+                                            if (cancelled[0] || !progress.isShowing()) return;
+                                            ORIGINAL_TEXTS.put(entry.message,
+                                                    entry.message.messageText != null
+                                                            ? entry.message.messageText : entry.source);
+                                            entry.message.applyNewText(result);
+                                            entry.message.forceUpdate = true;
+                                            if (onChanged != null) onChanged.run();
+                                            translateNextInline(context, entries, index + 1, target, progress,
+                                                    dialogId, onChanged, cancelled);
+                                        });
+                                    })
+                                    .addOnFailureListener(error -> {
+                                        translator.close();
+                                        translateNextInline(context, entries, index + 1, target, progress,
+                                                dialogId, onChanged, cancelled);
+                                    }))
+                            .addOnFailureListener(error -> {
+                                translator.close();
+                                translateNextInline(context, entries, index + 1, target, progress,
+                                        dialogId, onChanged, cancelled);
+                            });
+                })
+                .addOnFailureListener(error -> {
+                    identifier.close();
+                    translateNextInline(context, entries, index + 1, target, progress,
+                            dialogId, onChanged, cancelled);
+                });
+    }
+
     private static String safeMessage(Exception error) {
         return error == null || TextUtils.isEmpty(error.getLocalizedMessage())
                 ? "unknown error" : error.getLocalizedMessage();
@@ -221,7 +391,18 @@ public final class RazLocalTranslator {
     private static final class Entry {
         final int id;
         final String source;
+        final MessageObject message;
+
         Entry(int id, String source) {
+            this(null, id, source);
+        }
+
+        Entry(MessageObject message, String source) {
+            this(message, message == null ? 0 : message.getId(), source);
+        }
+
+        Entry(MessageObject message, int id, String source) {
+            this.message = message;
             this.id = id;
             this.source = source;
         }
@@ -488,23 +669,46 @@ def main() -> int:
                 "dependencies {\n    implementation 'com.google.mlkit:translate:17.0.3'", 1)
         gradle.write_text(source, encoding="utf-8")
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
+    if "import org.telegram.messenger.RazLocalTranslator;" not in dialog.read_text(encoding="utf-8"):
+        insert_after_once(dialog, "import org.telegram.messenger.RazDeletedMessageTools;",
+                "\\nimport org.telegram.messenger.RazLocalTranslator;", "RAZ management language-picker import")
+    replace_once(dialog,
+            '''        final String[] actions = {
+                "Download speed",
+                "Calendar",
+                "Clear all retained deleted messages"
+        };''',
+            '''        final String[] actions = {
+                "Download speed",
+                "Calendar",
+                "Translation language",
+                "Clear all retained deleted messages"
+        };''',
+            "add translation language to RAZ Management")
+    replace_once(dialog,
+            '''                    } else if (which == 2) {
+                        new AlertDialog.Builder(context)
+                                .setTitle("Clear retained messages?")''',
+            '''                    } else if (which == 2) {
+                        RazLocalTranslator.showLanguagePicker(context);
+                    } else if (which == 3) {
+                        new AlertDialog.Builder(context)
+                                .setTitle("Clear retained messages?")''',
+            "open translation language picker from RAZ Management")
 
-    # Label the existing top-of-chat control for the local translation implementation.
-    # The secondary icon opens the ML Kit language selector while local mode is active.
-    insert_at_method_start(translate_button,
-            r'menuView\.setOnClickListener\s*\(\s*\w+\s*->\s*\{',
-            '''            if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
-                RazLocalTranslator.showLanguagePicker(getContext());
-                return;
-            }''',
-            "local translation target language button");
+
+    # Keep Telegram's native close icon for the top bar. Language selection lives in RAZ Management.
     if "import org.telegram.messenger.RazFeaturePreferences;" not in translate_button.read_text(encoding="utf-8"):
         insert_after_once(translate_button, "package org.telegram.ui.Components;",
                 "\n\nimport org.telegram.messenger.RazFeaturePreferences;", "translate button local preference import")
-    insert_at_method_start(translate_button, r'\bpublic\s+void\s+updateText\s*\(\s*\)\s*\{',
+    if "import org.telegram.messenger.RazLocalTranslator;" not in translate_button.read_text(encoding="utf-8"):
+        insert_after_once(translate_button, "import org.telegram.messenger.RazFeaturePreferences;",
+                "\nimport org.telegram.messenger.RazLocalTranslator;", "translate button local translator import")
+    insert_at_method_start(translate_button, r'\\bpublic\\s+void\\s+updateText\\s*\\(\\s*\\)\\s*\\{',
             '''        if (RazFeaturePreferences.isEnabledOrDefault("local_live_translation", true)) {
-            textView.setText(TextUtils.concat(translateIcon, " ", "Translate with Google"));
-            menuView.setImageResource(R.drawable.msg_language);
+            String localLabel = RazLocalTranslator.isDialogTranslated(dialogId) ? "Show original" : "Translate with Google";
+            textView.setText(TextUtils.concat(translateIcon, " ", localLabel));
+            menuView.setImageResource(R.drawable.msg_close);
             return;
         }''', "local translation button attribution label")
 
@@ -545,9 +749,11 @@ def main() -> int:
                     showDialog(new PremiumFeatureBottomSheet(ChatActivity.this, PremiumPreviewFragment.PREMIUM_FEATURE_TRANSLATIONS, false));
                 }
                 updateTopPanel(true);'''
-    local_translate_click = '''                RazLocalTranslator.translateConversation(getParentActivity(), messages,
-                        LocaleController.getInstance().getCurrentLocale().getLanguage());
-                updateTopPanel(true);'''
+    local_translate_click = '''                RazLocalTranslator.toggleConversationInline(getParentActivity(), messages, getDialogId(),
+                        LocaleController.getInstance().getCurrentLocale().getLanguage(), () -> {
+                            updateVisibleRows();
+                            updateTopPanel(true);
+                        });'''
     replace_once(chat, native_translate_click, local_translate_click, "local conversation translation button")
     replace_once(chat,
             '''                MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dialog_show_translate_count" + getDialogId(), 140).commit();
@@ -685,6 +891,9 @@ def main() -> int:
         (archive, "LIMIT 100 OFFSET "),
         (archive, "showPage(context, offset + 100)"),
         (messenger / "RazLocalTranslator.java", "translator.downloadModelIfNeeded"),
+        (messenger / "RazLocalTranslator.java", "toggleConversationInline"),
+        (messenger / "RazLocalTranslator.java", "isDialogTranslated"),
+        (dialog, "RazLocalTranslator.showLanguagePicker(context)"),
         (messenger / "RazLocalTranslator.java", "showLanguagePicker"),
         (translate_button, "RazLocalTranslator.showLanguagePicker(getContext())"),
         (gradle, "com.google.mlkit:translate:17.0.3"),
