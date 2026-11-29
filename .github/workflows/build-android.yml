@@ -69,9 +69,7 @@ jobs:
           if [[ -d "$ANDROID_SDK_ROOT/emulator" ]]; then
             sudo rm -rf "$ANDROID_SDK_ROOT/emulator"
           fi
-          if command -v docker >/dev/null 2>&1; then
-            docker system prune --all --force --volumes || true
-          fi
+          # Docker is not used by this Android build; avoid a potentially slow prune.
           echo "Disk space after cleanup:"
           df -h /
           avail_kb="$(df -Pk / | awk 'NR==2 {print $4}')"
