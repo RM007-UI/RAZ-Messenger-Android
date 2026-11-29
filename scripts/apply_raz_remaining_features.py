@@ -762,6 +762,11 @@ def main() -> int:
     (messenger / "RazLocalTranslator.java").write_text(TRANSLATOR_SOURCE, encoding="utf-8")
     (messenger / "RazIdDateEstimator.java").write_text(ID_ESTIMATOR_SOURCE, encoding="utf-8")
 
+    # Import the local account-age helper in the profile screen.
+    if "import org.telegram.messenger.RazIdDateEstimator;" not in profile.read_text(encoding="utf-8"):
+        insert_after_once(profile, "import org.telegram.messenger.RazFeaturePreferences;",
+                "\\nimport org.telegram.messenger.RazIdDateEstimator;", "profile account-age estimator import")
+
     # Copy the displayed profile name from the header when tapped.
     replace_once(profile,
             '''                if (a == 0 && onlineTextOverride != null) {''',
@@ -1016,6 +1021,7 @@ def main() -> int:
         (messenger / "RazLocalTranslator.java", "toggleConversationInline"),
         (messenger / "RazLocalTranslator.java", "isDialogTranslated"),
         (messenger / "RazIdDateEstimator.java", "public static String estimate"),
+        (profile, "import org.telegram.messenger.RazIdDateEstimator;"),
         (profile, "razCopyNameView.setOnClickListener"),
         (profile, "Account est.: "),
         (dialog, "RazLocalTranslator.showLanguagePicker(context)"),
