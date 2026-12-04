@@ -686,9 +686,25 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class RazMarkReadAfterSend {
+    private static final ConcurrentHashMap<String, Long> FORCED_READS = new ConcurrentHashMap<>();
+
     private RazMarkReadAfterSend() {}
+
+    private static String key(int account, long dialogId) {
+        return account + ":" + dialogId;
+    }
+
+    public static void forceNextRead(int account, long dialogId) {
+        FORCED_READS.put(key(account, dialogId), System.currentTimeMillis());
+    }
+
+    public static boolean consumeForcedRead(int account, long dialogId) {
+        Long createdAt = FORCED_READS.remove(key(account, dialogId));
+        return createdAt != null && System.currentTimeMillis() - createdAt < 60_000L;
+    }
 
     public static void onSuccessfulRequest(int account, TLObject request) {
         if (request == null || !RazFeaturePreferences.isEnabled("mark_read_after_send")) return;
