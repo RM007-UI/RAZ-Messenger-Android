@@ -1090,7 +1090,8 @@ def main() -> int:
     read_anchor = '''    private void completeReadTask(ReadTask task) {
         if (task.replyId != 0 && task.monoForumPeerId == 0) {'''
     read_replacement = '''    private void completeReadTask(ReadTask task) {
-        if (RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)) {
+        boolean razForcedRead = RazMarkReadAfterSend.consumeForcedRead(currentAccount, task.dialogId);
+        if (RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this) && !razForcedRead) {
             return;
         }
         if (task.replyId != 0 && task.monoForumPeerId == 0) {'''
