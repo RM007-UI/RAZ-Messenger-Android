@@ -1545,6 +1545,7 @@ def main() -> int:
         messages_controller: (
             'RazFeaturePreferences.isEnabled("hide_typing")',
             "RazFeaturePreferences.shouldHideReadReceipt(task.dialogId, this)",
+            "RazMarkReadAfterSend.consumeForcedRead(currentAccount, task.dialogId)",
             'RazFeaturePreferences.markMessageDeleted(existingDialogId, messageId)',
             'RazFeaturePreferences.shouldKeepDeletedMessages(existingDialogId, this)',
             'RazMessageArchive.savePreviousEdit(previous.messageOwner)',
@@ -1568,7 +1569,7 @@ def main() -> int:
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
-        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendReaction', 'onSuccessfulRequest('),
+        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendReaction', 'onSuccessfulRequest(', 'forceNextRead(', 'consumeForcedRead('),
         connections_manager: ('RazMarkReadAfterSend.onSuccessfulRequest(currentAccount, object)', 'finalError == null'),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
