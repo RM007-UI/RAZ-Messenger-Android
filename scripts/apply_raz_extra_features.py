@@ -742,42 +742,29 @@ public final class RazMarkReadAfterSend {
             return;
         }
 
-        MessagesStorage storage = MessagesStorage.getInstance(account);
-        if (storage == null || storage.getStorageQueue() == null) return;
-        storage.getStorageQueue().postRunnable(() -> {
-            SQLiteCursor cursor = null;
-            int maxUnreadId = 0;
+        AndroidUtilities.runOnUIThread(() -> {
             try {
-                cursor = storage.getDatabase().queryFinalized(
-                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId
-                                + " AND out = 0 AND read_state IN(0, 2) AND mid > 0");
-                if (cursor != null && cursor.next()) {
-                    maxUnreadId = cursor.intValue(0);
+                MessagesController controller = MessagesController.getInstance(account);
+                TLRPC.Dialog dialog = controller.getDialog(dialogId);
+
+                // Use Telegram's own authoritative dialog top_message instead of guessing
+                // unread message IDs from messages_v2. The max-id read RPC is inclusive and
+                // correctly covers incoming messages even when read_state is already updated
+                // locally or the unread message is not present in the current SQL cache.
+                if (messageRequest && dialog != null && dialog.top_message > 0) {
+                    RazMarkReadAfterSend.forceNextRead(account, dialogId);
+                    controller.markDialogAsRead(
+                            dialogId, dialog.top_message, dialog.top_message, 0, false, 0, 0, true, 0);
+                }
+
+                // Reactions have a separate unread counter and server RPC. Do not depend
+                // on message history or on there being a cached unread message.
+                if (reactionRequest) {
+                    controller.markReactionsAsRead(dialogId, 0);
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
-            } finally {
-                if (cursor != null) {
-                    try { cursor.dispose(); } catch (Throwable ignored) {}
-                }
             }
-
-            final int readThrough = maxUnreadId;
-            AndroidUtilities.runOnUIThread(() -> {
-                try {
-                    MessagesController controller = MessagesController.getInstance(account);
-                    if (readThrough > 0) {
-                        RazMarkReadAfterSend.forceNextRead(account, dialogId);
-                        controller.markDialogAsRead(
-                                dialogId, readThrough, readThrough, 0, false, 0, 0, true, 0);
-                    }
-                    if (reactionRequest) {
-                        controller.markReactionsAsRead(dialogId, 0);
-                    }
-                } catch (Throwable error) {
-                    FileLog.e(error);
-                }
-            });
         });
     }
 }
