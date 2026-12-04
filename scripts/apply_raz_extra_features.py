@@ -690,15 +690,16 @@ import java.lang.reflect.Field;
 public final class RazMarkReadAfterSend {
     private RazMarkReadAfterSend() {}
 
-    public static void onOutgoingRequest(int account, TLObject request) {
+    public static void onSuccessfulRequest(int account, TLObject request) {
         if (request == null || !RazFeaturePreferences.isEnabled("mark_read_after_send")) return;
+
         String name = request.getClass().getSimpleName();
-        if (!("TL_messages_sendMessage".equals(name)
+        boolean reactionRequest = "TL_messages_sendReaction".equals(name);
+        boolean messageRequest = "TL_messages_sendMessage".equals(name)
                 || "TL_messages_sendMedia".equals(name)
                 || "TL_messages_sendMultiMedia".equals(name)
-                || "TL_messages_sendInlineBotResult".equals(name))) {
-            return;
-        }
+                || "TL_messages_sendInlineBotResult".equals(name);
+        if (!messageRequest && !reactionRequest) return;
 
         TLRPC.InputPeer peer = null;
         try {
@@ -729,12 +730,13 @@ public final class RazMarkReadAfterSend {
         if (storage == null || storage.getStorageQueue() == null) return;
         storage.getStorageQueue().postRunnable(() -> {
             SQLiteCursor cursor = null;
-            int maxId = 0;
+            int maxUnreadId = 0;
             try {
                 cursor = storage.getDatabase().queryFinalized(
-                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId);
+                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId
+                                + " AND out = 0 AND read_state IN(0, 2) AND mid > 0");
                 if (cursor != null && cursor.next()) {
-                    maxId = cursor.intValue(0);
+                    maxUnreadId = cursor.intValue(0);
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
@@ -743,17 +745,22 @@ public final class RazMarkReadAfterSend {
                     try { cursor.dispose(); } catch (Throwable ignored) {}
                 }
             }
-            if (maxId > 0) {
-                final int readThrough = maxId;
-                AndroidUtilities.runOnUIThread(() -> {
-                    try {
-                        MessagesController.getInstance(account).markDialogAsRead(
+
+            final int readThrough = maxUnreadId;
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    MessagesController controller = MessagesController.getInstance(account);
+                    if (readThrough > 0) {
+                        controller.markDialogAsRead(
                                 dialogId, readThrough, readThrough, 0, false, 0, 0, true, 0);
-                    } catch (Throwable error) {
-                        FileLog.e(error);
                     }
-                });
-            }
+                    if (reactionRequest) {
+                        controller.markReactionsAsRead(dialogId, 0);
+                    }
+                } catch (Throwable error) {
+                    FileLog.e(error);
+                }
+            });
         });
     }
 }
@@ -807,7 +814,7 @@ public final class RazFeaturesDialog {
                 "Always show Proxy in overflow menu",
                 "Show ordinary voice messages as Music",
                 "Enable Telegram native glass blur",
-                "Mark previous messages read after sending"
+                "Mark chat and unread reactions read after sending a message or reaction"
         };
         final String[] keys = {
                 "hide_typing",
@@ -1237,15 +1244,21 @@ def main() -> int:
                     || getMessagesController().blockedCountry && !SharedConfig.proxyList.isEmpty();'''
     replace_once(dialogs_activity, proxy_anchor, proxy_replacement, "always show Proxy menu item")
 
-    # Mark Read After Send: process only outgoing message/media RPCs and read the prior local history.
+    # Mark Read After Send: only run after Telegram returns a successful response.
     if "import org.telegram.messenger.RazMarkReadAfterSend;" not in connections_manager.read_text(encoding="utf-8"):
         insert_after_once(connections_manager, "import org.telegram.messenger.MessagesController;",
                 "\nimport org.telegram.messenger.RazMarkReadAfterSend;", "mark-read feature import")
-    insert_at_method_start(
-            connections_manager,
-            r'\bprivate\s+void\s+sendRequestInternal\s*\([^)]*\)\s*\{',
-            "        RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object);",
-            "mark previous messages as read after sending")
+    response_anchor = '''                        if (finalResponse != null) {
+                            finalResponse.freeResources();
+                        }'''
+    response_replacement = '''                        if (finalResponse != null && finalError == null) {
+                            RazMarkReadAfterSend.onSuccessfulRequest(currentAccount, object);
+                        }
+                        if (finalResponse != null) {
+                            finalResponse.freeResources();
+                        }'''
+    replace_once(connections_manager, response_anchor, response_replacement,
+            "mark chat read after successful message/reaction response")
 
     # Hide Online: route the app's active-status transition through its existing offline branch.
     online_anchor = '''            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {'''
@@ -1537,8 +1550,8 @@ def main() -> int:
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
-        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendMedia'),
-        connections_manager: ('RazMarkReadAfterSend.onOutgoingRequest(currentAccount, object)',),
+        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendReaction', 'onSuccessfulRequest('),
+        connections_manager: ('RazMarkReadAfterSend.onSuccessfulRequest(currentAccount, object)', 'finalError == null'),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
         shared_config: ('RazFeaturePreferences.isEnabled("hide_update_app")',),
