@@ -767,6 +767,7 @@ public final class RazMarkReadAfterSend {
                 try {
                     MessagesController controller = MessagesController.getInstance(account);
                     if (readThrough > 0) {
+                        RazMarkReadAfterSend.forceNextRead(account, dialogId);
                         controller.markDialogAsRead(
                                 dialogId, readThrough, readThrough, 0, false, 0, 0, true, 0);
                     }
