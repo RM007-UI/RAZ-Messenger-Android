@@ -678,12 +678,16 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
     # Telegram already includes an online Google Translate fallback. Route full-chat message
     # translations through that existing path instead of messages.translateText, which can
     # require Telegram Premium. This sends message text to Google's translation endpoint.
-    old_translation_mode = "final String method = getMessagesController().translationsAutoEnabled;"
+    old_translation_modes = (
+        "final String method = getMessagesController().translationsAutoEnabled;",
+        "final String method = getMessagesController().config.translationsAutoEnabled.get();",
+    )
     new_translation_mode = 'final String method = "alternative"; // RAZ: use online translation without Telegram Premium'
-    if old_translation_mode in translate_controller:
-        translate_controller = translate_controller.replace(old_translation_mode, new_translation_mode, 1)
-    elif new_translation_mode not in translate_controller:
-        raise RuntimeError("Could not route full-chat translation through the online fallback")
+    if new_translation_mode not in translate_controller:
+        matched_mode = next((mode for mode in old_translation_modes if mode in translate_controller), None)
+        if matched_mode is None:
+            raise RuntimeError("Could not locate Telegram's full-chat translation mode selector")
+        translate_controller = translate_controller.replace(matched_mode, new_translation_mode, 1)
 
     translate_controller_path.write_text(translate_controller, encoding="utf-8")
 
