@@ -685,36 +685,46 @@ import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
-import java.lang.reflect.Field;
-
 public final class RazMarkReadAfterSend {
     private RazMarkReadAfterSend() {}
 
     public static void onSuccessfulRequest(int account, TLObject request) {
         if (request == null) return;
-        if (!RazFeaturePreferences.isEnabled("mark_read_after_send")) return;
 
-        boolean reactionRequest = request instanceof TLRPC.TL_messages_sendReaction;
-        boolean messageRequest = request instanceof TLRPC.TL_messages_sendMessage
+        final boolean reactionRequest = request instanceof TLRPC.TL_messages_sendReaction;
+        final boolean messageRequest = request instanceof TLRPC.TL_messages_sendMessage
                 || request instanceof TLRPC.TL_messages_sendMedia
                 || request instanceof TLRPC.TL_messages_sendMultiMedia
                 || request instanceof TLRPC.TL_messages_sendInlineBotResult;
         if (!messageRequest && !reactionRequest) return;
 
-        TLRPC.InputPeer peer = null;
-        try {
-            Field field = request.getClass().getField("peer");
-            Object value = field.get(request);
-            if (value instanceof TLRPC.InputPeer) {
-                peer = (TLRPC.InputPeer) value;
-            }
-        } catch (Throwable error) {
-            FileLog.e(error);
-            FileLog.d("RAZ auto-read: could not read peer from " + request.getClass().getSimpleName());
+        if (!RazFeaturePreferences.isEnabled("mark_read_after_send")) {
+            FileLog.d("RAZ auto-read: option disabled for " + request.getClass().getSimpleName());
             return;
         }
+
+        final TLRPC.InputPeer peer;
+        final int reactionMessageId;
+        if (request instanceof TLRPC.TL_messages_sendMessage) {
+            peer = ((TLRPC.TL_messages_sendMessage) request).peer;
+            reactionMessageId = 0;
+        } else if (request instanceof TLRPC.TL_messages_sendMedia) {
+            peer = ((TLRPC.TL_messages_sendMedia) request).peer;
+            reactionMessageId = 0;
+        } else if (request instanceof TLRPC.TL_messages_sendMultiMedia) {
+            peer = ((TLRPC.TL_messages_sendMultiMedia) request).peer;
+            reactionMessageId = 0;
+        } else if (request instanceof TLRPC.TL_messages_sendInlineBotResult) {
+            peer = ((TLRPC.TL_messages_sendInlineBotResult) request).peer;
+            reactionMessageId = 0;
+        } else {
+            TLRPC.TL_messages_sendReaction reaction = (TLRPC.TL_messages_sendReaction) request;
+            peer = reaction.peer;
+            reactionMessageId = reaction.msg_id;
+        }
+
         if (peer == null) {
-            FileLog.d("RAZ auto-read: request has no peer: " + request.getClass().getSimpleName());
+            FileLog.d("RAZ auto-read: missing peer for " + request.getClass().getSimpleName());
             return;
         }
 
@@ -736,17 +746,14 @@ public final class RazMarkReadAfterSend {
             return;
         }
 
-        final int reactionMessageId = reactionRequest
-                ? ((TLRPC.TL_messages_sendReaction) request).msg_id : 0;
+        FileLog.d("RAZ auto-read: successful " + request.getClass().getSimpleName()
+                + " for dialog " + dialogId);
 
         AndroidUtilities.runOnUIThread(() -> {
             try {
                 MessagesController controller = MessagesController.getInstance(account);
                 TLRPC.Dialog dialog = controller.getDialog(dialogId);
                 int maxReadId = dialog != null ? Math.max(0, dialog.top_message) : 0;
-
-                // A reaction targets a concrete message. Use that ID as a fallback when
-                // the dialog cache has not refreshed yet, and still mark the dialog read.
                 if (reactionMessageId > maxReadId) {
                     maxReadId = reactionMessageId;
                 }
@@ -755,8 +762,6 @@ public final class RazMarkReadAfterSend {
                     markDialogRead(controller, account, dialogId, maxReadId,
                             reactionRequest, request.getClass().getSimpleName());
                 } else {
-                    // New dialogs may not have a dialogs_dict entry yet. Fall back to the
-                    // greatest positive server message ID stored locally for this peer.
                     MessagesStorage storage = MessagesStorage.getInstance(account);
                     if (storage == null || storage.getStorageQueue() == null) {
                         FileLog.d("RAZ auto-read: no dialog or storage for " + dialogId);
@@ -790,11 +795,11 @@ public final class RazMarkReadAfterSend {
                     }
                 }
 
-                // Reactions have their own unread counter and must be cleared in addition
-                // to the message history. This also runs after a successful reaction request.
+                // Reactions have their own unread counter; clear it in addition to
+                // marking the conversation history read through the reacted message.
                 if (reactionRequest) {
                     controller.markReactionsAsRead(dialogId, 0);
-                    FileLog.d("RAZ auto-read: marked reactions read for dialog " + dialogId);
+                    FileLog.d("RAZ auto-read: read-reactions RPC queued for dialog " + dialogId);
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
@@ -806,11 +811,11 @@ public final class RazMarkReadAfterSend {
                                        long dialogId, int maxId, boolean reactionRequest,
                                        String requestName) {
         if (maxId <= 0) return;
-        forceNextRead(account, dialogId);
+        FORCED_READS.put(key(account, dialogId), System.currentTimeMillis());
         controller.markDialogAsRead(
                 dialogId, maxId, maxId, 0, false, 0, 0, true, 0);
-        FileLog.d("RAZ auto-read: requested read for dialog " + dialogId
-                + " through message " + maxId
+        FileLog.d("RAZ auto-read: markDialogAsRead queued for dialog " + dialogId
+                + " through " + maxId
                 + (reactionRequest ? " after reaction " : " after send ")
                 + requestName);
     }
@@ -820,10 +825,6 @@ public final class RazMarkReadAfterSend {
 
     private static String key(int account, long dialogId) {
         return account + ":" + dialogId;
-    }
-
-    private static void forceNextRead(int account, long dialogId) {
-        FORCED_READS.put(key(account, dialogId), System.currentTimeMillis());
     }
 
     public static boolean consumeForcedRead(int account, long dialogId) {
@@ -1619,7 +1620,7 @@ def main() -> int:
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
-        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'TL_messages_sendMessage', 'TL_messages_sendReaction', 'instanceof TLRPC.TL_messages_sendReaction', 'reactionMessageId > maxReadId', 'markDialogRead(controller, account, dialogId, maxReadId', 'consumeForcedRead('),
+        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'instanceof TLRPC.TL_messages_sendMessage', 'instanceof TLRPC.TL_messages_sendReaction', 'reactionMessageId > maxReadId', 'markDialogRead(controller, account, dialogId, maxReadId', 'RAZ auto-read: successful', 'RAZ auto-read: read-reactions RPC queued', 'consumeForcedRead('),
         connections_manager: ('RazMarkReadAfterSend.onSuccessfulRequest(currentAccount, object)', 'finalError == null'),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
