@@ -714,35 +714,25 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
     # performed by Telegram's native TranslateController with its online alternativeTranslate fallback.
     translate_button_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/TranslateButton.java"
     translate_button = translate_button_path.read_text(encoding="utf-8")
-    old_update_colors = """    public void updateColors() {
-        textView.setTextColor(Theme.getColor(Theme.key_chat_addContact, resourcesProvider));
-        textView.setBackground(Theme.createInsetRoundRectDrawable(Theme.getColor(Theme.key_chat_addContact, resourcesProvider) & 0x19ffffff, dp(15), dp(3)));
-        menuView.setBackground(Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0));
-        menuView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_topPanelClose, resourcesProvider), PorterDuff.Mode.MULTIPLY));
-        translateDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_addContact, resourcesProvider), PorterDuff.Mode.MULTIPLY));
-    }"""
+    # Replace the whole method body, independent of upstream's internal color-cache implementation.
+    method_start = translate_button.find("    public void updateColors() {")
+    method_end = translate_button.find("    @Override\\n    public void addColorKeys", method_start)
+    if method_start < 0 or method_end < 0:
+        raise RuntimeError("Could not locate TranslateButton updateColors method boundaries")
     new_update_colors = """    public void updateColors() {
         int razBlue = android.graphics.Color.rgb(10, 132, 255);
         textView.setTextColor(android.graphics.Color.rgb(166, 207, 255));
-        GradientDrawable razTranslationGlass = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { android.graphics.Color.argb(42, 235, 245, 255), android.graphics.Color.argb(20, 150, 180, 220) }
-        );
-        razTranslationGlass.setShape(GradientDrawable.RECTANGLE);
-        razTranslationGlass.setCornerRadius(dp(19));
-        razTranslationGlass.setStroke(dp(1), android.graphics.Color.argb(100, 154, 195, 255));
-        setBackground(razTranslationGlass);
-        setElevation(dp(2));
-        setClipToOutline(true);
-        textView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        GradientDrawable glass = new GradientDrawable();
+        glass.setColor(0x663A78B8);
+        glass.setCornerRadius(dp(15));
+        glass.setStroke(dp(1), 0x557DBBFF);
+        textView.setBackground(glass);
         menuView.setBackground(Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0));
         menuView.setColorFilter(new PorterDuffColorFilter(android.graphics.Color.rgb(188, 213, 247), PorterDuff.Mode.MULTIPLY));
         translateDrawable.setColorFilter(new PorterDuffColorFilter(android.graphics.Color.rgb(166, 207, 255), PorterDuff.Mode.MULTIPLY));
-    }"""
-    if old_update_colors in translate_button:
-        translate_button = translate_button.replace(old_update_colors, new_update_colors, 1)
-    elif new_update_colors not in translate_button:
-        raise RuntimeError("Could not locate Telegram TranslateButton color styling")
+    }
+"""
+    translate_button = translate_button[:method_start] + new_update_colors + translate_button[method_end:]
     # Keep the translation settings menu accessible without Premium.
     old_menu_click = """        menuView.setOnClickListener(e -> {
             final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
