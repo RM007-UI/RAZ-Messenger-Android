@@ -686,6 +686,9 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 
 public final class RazMarkReadAfterSend {
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> FORCED_READS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private RazMarkReadAfterSend() {}
 
     public static void onSuccessfulRequest(int account, TLObject request) {
@@ -752,59 +755,97 @@ public final class RazMarkReadAfterSend {
         AndroidUtilities.runOnUIThread(() -> {
             try {
                 MessagesController controller = MessagesController.getInstance(account);
-                TLRPC.Dialog dialog = controller.getDialog(dialogId);
-                int maxReadId = dialog != null ? Math.max(0, dialog.top_message) : 0;
-                if (reactionMessageId > maxReadId) {
-                    maxReadId = reactionMessageId;
-                }
-
-                if (maxReadId > 0) {
-                    markDialogRead(controller, account, dialogId, maxReadId,
-                            reactionRequest, request.getClass().getSimpleName());
-                } else {
-                    MessagesStorage storage = MessagesStorage.getInstance(account);
-                    if (storage == null || storage.getStorageQueue() == null) {
-                        FileLog.d("RAZ auto-read: no dialog or storage for " + dialogId);
-                    } else {
-                        storage.getStorageQueue().postRunnable(() -> {
-                            SQLiteCursor cursor = null;
-                            int storedMaxId = 0;
-                            try {
-                                cursor = storage.getDatabase().queryFinalized(
-                                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId + " AND mid > 0");
-                                if (cursor != null && cursor.next()) {
-                                    storedMaxId = cursor.intValue(0);
-                                }
-                            } catch (Throwable error) {
-                                FileLog.e(error);
-                            } finally {
-                                if (cursor != null) {
-                                    try { cursor.dispose(); } catch (Throwable ignored) {}
-                                }
-                            }
-                            final int fallbackMaxId = Math.max(storedMaxId, reactionMessageId);
-                            AndroidUtilities.runOnUIThread(() -> {
-                                if (fallbackMaxId > 0) {
-                                    markDialogRead(controller, account, dialogId, fallbackMaxId,
-                                            reactionRequest, request.getClass().getSimpleName());
-                                } else {
-                                    FileLog.d("RAZ auto-read: no positive message ID for " + dialogId);
-                                }
-                            });
-                        });
-                    }
-                }
-
-                // Reactions have their own unread counter; clear it in addition to
-                // marking the conversation history read through the reacted message.
-                if (reactionRequest) {
-                    controller.markReactionsAsRead(dialogId, 0);
-                    FileLog.d("RAZ auto-read: read-reactions RPC queued for dialog " + dialogId);
-                }
+                ensurePeerLoaded(controller, account, dialogId, reactionMessageId,
+                        reactionRequest, request.getClass().getSimpleName());
             } catch (Throwable error) {
                 FileLog.e(error);
             }
         });
+    }
+
+    // Mirror Telegram's AutoMessageHeardReceiver: resolve User/Chat objects from
+    // MessagesStorage before calling markDialogAsRead, so getInputPeer() can build
+    // a valid readHistory request for dialogs that are not currently in memory.
+    private static void ensurePeerLoaded(MessagesController controller, int account,
+                                         long dialogId, int reactionMessageId,
+                                         boolean reactionRequest, String requestName) {
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        if (DialogObject.isUserDialog(dialogId) && controller.getUser(dialogId) == null) {
+            Utilities.globalQueue.postRunnable(() -> {
+                TLRPC.User user = storage != null ? storage.getUserSync(dialogId) : null;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (user != null) controller.putUser(user, true);
+                    performRead(controller, account, dialogId, reactionMessageId, reactionRequest, requestName);
+                });
+            });
+            return;
+        }
+
+        if (DialogObject.isChatDialog(dialogId) && controller.getChat(-dialogId) == null) {
+            Utilities.globalQueue.postRunnable(() -> {
+                TLRPC.Chat chat = storage != null ? storage.getChatSync(-dialogId) : null;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (chat != null) controller.putChat(chat, true);
+                    performRead(controller, account, dialogId, reactionMessageId, reactionRequest, requestName);
+                });
+            });
+            return;
+        }
+
+        performRead(controller, account, dialogId, reactionMessageId, reactionRequest, requestName);
+    }
+
+    private static void performRead(MessagesController controller, int account,
+                                    long dialogId, int reactionMessageId,
+                                    boolean reactionRequest, String requestName) {
+        TLRPC.Dialog dialog = controller.getDialog(dialogId);
+        int maxReadId = dialog != null ? Math.max(0, dialog.top_message) : 0;
+        if (reactionMessageId > maxReadId) {
+            maxReadId = reactionMessageId;
+        }
+
+        if (maxReadId > 0) {
+            markDialogRead(controller, account, dialogId, maxReadId,
+                    reactionRequest, requestName);
+        } else {
+            MessagesStorage storage = MessagesStorage.getInstance(account);
+            if (storage == null || storage.getStorageQueue() == null) {
+                FileLog.d("RAZ auto-read: no dialog or storage for " + dialogId);
+            } else {
+                storage.getStorageQueue().postRunnable(() -> {
+                    SQLiteCursor cursor = null;
+                    int storedMaxId = 0;
+                    try {
+                        cursor = storage.getDatabase().queryFinalized(
+                                "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId + " AND mid > 0");
+                        if (cursor != null && cursor.next()) {
+                            storedMaxId = cursor.intValue(0);
+                        }
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    } finally {
+                        if (cursor != null) {
+                            try { cursor.dispose(); } catch (Throwable ignored) {}
+                        }
+                    }
+                    final int fallbackMaxId = Math.max(storedMaxId, reactionMessageId);
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (fallbackMaxId > 0) {
+                            markDialogRead(controller, account, dialogId, fallbackMaxId,
+                                    reactionRequest, requestName);
+                        } else {
+                            FileLog.d("RAZ auto-read: no positive message ID for " + dialogId);
+                            if (reactionRequest) controller.markReactionsAsRead(dialogId, 0);
+                        }
+                    });
+                });
+            }
+        }
+
+        if (reactionRequest) {
+            controller.markReactionsAsRead(dialogId, 0);
+            FileLog.d("RAZ auto-read: read-reactions RPC queued for dialog " + dialogId);
+        }
     }
 
     private static void markDialogRead(MessagesController controller, int account,
@@ -819,9 +860,6 @@ public final class RazMarkReadAfterSend {
                 + (reactionRequest ? " after reaction " : " after send ")
                 + requestName);
     }
-
-    private static final java.util.concurrent.ConcurrentHashMap<String, Long> FORCED_READS =
-            new java.util.concurrent.ConcurrentHashMap<>();
 
     private static String key(int account, long dialogId) {
         return account + ":" + dialogId;
@@ -1620,7 +1658,7 @@ def main() -> int:
         messenger / "RazFeaturePreferences.java": ('shouldKeepDeletedMessages(', 'show_deleted_private', 'show_deleted_groups', 'show_deleted_channels'),
         messenger / "RazCalendarUtils.java": ('HijrahDate.from(', 'gregorianToJalali(', 'formatYearMonth('),
         messenger / "RazDeletedMessageTools.java": ('storage.markMessagesAsDeleted(', 'storage.updateDialogsWithDeletedMessages(', 'getDeletedBatch(', 'removeDeleted('),
-        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'instanceof TLRPC.TL_messages_sendMessage', 'instanceof TLRPC.TL_messages_sendReaction', 'reactionMessageId > maxReadId', 'markDialogRead(controller, account, dialogId, maxReadId', 'RAZ auto-read: successful', 'RAZ auto-read: read-reactions RPC queued', 'consumeForcedRead('),
+        messenger / "RazMarkReadAfterSend.java": ('mark_read_after_send', 'markDialogAsRead(', 'markReactionsAsRead(', 'instanceof TLRPC.TL_messages_sendMessage', 'instanceof TLRPC.TL_messages_sendReaction', 'ensurePeerLoaded(', 'MessagesStorage.getInstance(account)', 'storage.getUserSync(dialogId)', 'storage.getChatSync(-dialogId)', 'reactionMessageId > maxReadId', 'markDialogRead(controller, account, dialogId, maxReadId', 'RAZ auto-read: successful', 'consumeForcedRead('),
         connections_manager: ('RazMarkReadAfterSend.onSuccessfulRequest(currentAccount, object)', 'finalError == null'),
         file_load_operation: ('RazFeaturePreferences.getDownloadSpeedMode()', 'maxDownloadRequestsBig = razDownloadMode == 2 ? 12 : 8'),
         file_upload_operation: ('RazFeaturePreferences.isEnabled("upload_speed_boost")', 'maxRequestsCount = Math.min(64, maxRequestsCount + 4)'),
