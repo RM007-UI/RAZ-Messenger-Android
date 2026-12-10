@@ -89,7 +89,7 @@ jobs:
 
       - name: Download pinned official Telegram Android source
         env:
-          UPSTREAM_COMMIT: f32ffeec763f0bdbf4bec25b52d654f77bff733d
+          UPSTREAM_COMMIT: 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
         shell: bash
         run: |
           set -euo pipefail
