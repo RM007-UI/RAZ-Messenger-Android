@@ -842,10 +842,11 @@ public final class RazMarkReadAfterSend {
             }
         }
 
-        if (reactionRequest) {
-            controller.markReactionsAsRead(dialogId, 0);
-            FileLog.d("RAZ auto-read: read-reactions RPC queued for dialog " + dialogId);
-        }
+        // Match Telegram's own AutoMessageHeardReceiver behavior: after an explicit
+        // user action in a dialog, clear both its unread history and unread reactions.
+        controller.markReactionsAsRead(dialogId, 0);
+        FileLog.d("RAZ auto-read: read-reactions RPC queued for dialog " + dialogId
+                + " after " + requestName);
     }
 
     private static void markDialogRead(MessagesController controller, int account,
