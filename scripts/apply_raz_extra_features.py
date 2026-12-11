@@ -1455,13 +1455,15 @@ def main() -> int:
     replace_once(chat_activity, channel_swipe_anchor, channel_swipe_replacement, "disable channel swipe-back")
 
     # Hide the profile-screen swipe-back gesture while retaining normal back-button behavior.
-    profile_swipe_anchor = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
-        if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {'''
-    profile_swipe_replacement = '''    public boolean isSwipeBackEnabled(MotionEvent event) {
+    profile_swipe_anchor = '''    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (giftsView != null && event != null) {'''
+    profile_swipe_replacement = '''    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
         if (RazFeaturePreferences.isEnabled("disable_profile_swipe")) {
             return false;
         }
-        if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {'''
+        if (giftsView != null && event != null) {'''
     replace_once(profile_activity, profile_swipe_anchor, profile_swipe_replacement, "disable profile swipe-back")
     profile_row_field_anchor = '''    private int infoStartRow, infoEndRow;
     private int infoSectionRow;'''
