@@ -716,7 +716,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
     translate_button = translate_button_path.read_text(encoding="utf-8")
     # Replace the whole method body, independent of upstream's internal color-cache implementation.
     method_start = translate_button.find("    public void updateColors() {")
-    method_end = translate_button.find("    @Override\\n    public void addColorKeys", method_start)
+    method_end = translate_button.find("    @Override", method_start + len("    public void updateColors() {"))
     if method_start < 0 or method_end < 0:
         raise RuntimeError("Could not locate TranslateButton updateColors method boundaries")
     new_update_colors = """    public void updateColors() {
