@@ -767,17 +767,16 @@ def main() -> int:
         insert_after_once(profile, "import org.telegram.messenger.RazFeaturePreferences;",
                 "\nimport org.telegram.messenger.RazIdDateEstimator;", "profile account-age estimator import")
 
-    # Copy the displayed profile name from the header when tapped.
+    # Copy the single shared ProfileActivity header name view when tapped.
     replace_once(profile,
-            '''                if (a == 0 && onlineTextOverride != null) {''',
-            '''                final SimpleTextView razCopyNameView = nameTextView[a];
-                razCopyNameView.setOnClickListener(v -> {
-                    CharSequence copyText = razCopyNameView.getText();
-                    if (!TextUtils.isEmpty(copyText)) {
-                        AndroidUtilities.addToClipboard(copyText.toString());
-                    }
-                });
-                if (a == 0 && onlineTextOverride != null) {''',
+            '''        nameTextView.setFocusable(true);''',
+            '''        nameTextView.setFocusable(true);
+        nameTextView.setOnClickListener(v -> {
+            CharSequence copyText = nameTextView.getText();
+            if (!TextUtils.isEmpty(copyText)) {
+                AndroidUtilities.addToClipboard(copyText.toString());
+            }
+        });''',
             "copy profile display name")
 
     # Show only a bounded, explicitly approximate user-account creation estimate.
