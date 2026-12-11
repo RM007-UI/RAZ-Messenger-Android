@@ -927,32 +927,27 @@ def main() -> int:
     if "import org.telegram.messenger.RazFeaturePreferences;" not in tabs_source:
         insert_after_once(tabs, "import org.telegram.messenger.R;",
                 "\nimport org.telegram.messenger.RazFeaturePreferences;", "tab visibility preference import")
-    tab_position_anchor = '''        tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
-    }
-
-    private void checkUi_callTabVisible(boolean callTabsVisible, boolean animated) {
+    optional_tabs_anchor = '''    private void checkUi_optionalTabsVisible(boolean animated) {
         if (tabsView != null) {
-            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callTabsVisible, animated);
-            tabsView.setViewVisible(tabs[INDEX_CALLS], callTabsVisible, animated);
+            tabsView.setViewVisible(tabs[INDEX_NEWS], newsTabShown, animated);
+            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown, animated);
+            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callsTabShown, animated);
+            tabsView.setViewVisible(tabs[INDEX_CALLS], callsTabShown, animated);
         }
     }'''
-    tab_position_new = '''        tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
-        if (tabs != null && tabs.length > INDEX_PROFILE) {
-            tabsView.setViewVisible(tabs[INDEX_CONTACTS],
-                    !RazFeaturePreferences.isEnabled("hide_bottom_contacts"), false);
-            tabsView.setViewVisible(tabs[INDEX_PROFILE],
-                    !RazFeaturePreferences.isEnabled("hide_bottom_profile"), false);
-        }
-    }
-
-    private void checkUi_callTabVisible(boolean callTabsVisible, boolean animated) {
+    optional_tabs_replacement = '''    private void checkUi_optionalTabsVisible(boolean animated) {
         if (tabsView != null) {
+            boolean hideContacts = RazFeaturePreferences.isEnabled("hide_bottom_contacts");
+            boolean hideProfile = RazFeaturePreferences.isEnabled("hide_bottom_profile");
             boolean hideCallsAndSettings = RazFeaturePreferences.isEnabled("hide_bottom_calls_settings");
-            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callTabsVisible && !hideCallsAndSettings, animated);
-            tabsView.setViewVisible(tabs[INDEX_CALLS], callTabsVisible && !hideCallsAndSettings, animated);
+            tabsView.setViewVisible(tabs[INDEX_NEWS], newsTabShown, animated);
+            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabShown && !hideContacts, animated);
+            tabsView.setViewVisible(tabs[INDEX_PROFILE], !hideProfile, animated);
+            tabsView.setViewVisible(tabs[INDEX_SETTINGS], !callsTabShown && !hideCallsAndSettings, animated);
+            tabsView.setViewVisible(tabs[INDEX_CALLS], callsTabShown && !hideCallsAndSettings, animated);
         }
     }'''
-    replace_once(tabs, tab_position_anchor, tab_position_new, "individual bottom tabs")
+    replace_once(tabs, optional_tabs_anchor, optional_tabs_replacement, "individual bottom tabs")
 
     # Add real paging to Edit History; storage remains uncapped and every 100-row page is reachable.
     replace_once(archive,
