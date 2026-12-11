@@ -160,11 +160,9 @@ def main() -> int:
 
     # Rebuild the input container background only during theme updates, not on every draw/frame.
     # This fixes the black composer remaining after switching to a light theme.
-    update_anchor = '''    @Override
-    public void updateColors() {
-        if (messageSendPreview != null) {'''
-    update_replacement = '''    @Override
-    public void updateColors() {
+    update_anchor = '''    public void updateColors() {
+        updateColorsExtra();'''
+    update_replacement = '''    public void updateColors() {
         if (messageEditTextContainer != null) {
             android.graphics.drawable.GradientDrawable razComposeBackground =
                     new android.graphics.drawable.GradientDrawable();
@@ -183,7 +181,7 @@ def main() -> int:
             messageEditText.setCursorColor(getThemedColor(Theme.key_chat_messagePanelCursor));
             messageEditText.setHandlesColor(getThemedColor(Theme.key_chat_TextSelectionCursor));
         }
-        if (messageSendPreview != null) {'''
+        updateColorsExtra();'''
     replace_once(composer, update_anchor, update_replacement, "refresh composer background when theme changes")
 
     # Respect Android/Telegram Lite Mode. The prior branding patch forced the GPU glass path on.
