@@ -1155,15 +1155,14 @@ def main() -> int:
                 R.drawable.settings_privacy, "RAZ Features", "Native privacy, message, media and interface controls"));'''
     insert_after_once(settings, settings_row_anchor, "\n" + settings_row, "RAZ Settings row")
 
-    click_anchor = '''            case 24: {
-                presentFragment(new RoundVideoSettingsActivity());
-                break;
-            }'''
+    click_anchor = '''            case 10:
+                presentSettingFragment(new LanguageSelectActivity());
+                break;'''
     click_case = '''
-            case 26: {
+            case 26:
                 RazFeaturesDialog.show(getContext());
                 break;
-            }'''
+'''
     insert_after_once(settings, click_anchor, click_case, "RAZ Settings click handler")
 
     # Hide Typing: stop the outgoing typing/action request while keeping normal local input.
