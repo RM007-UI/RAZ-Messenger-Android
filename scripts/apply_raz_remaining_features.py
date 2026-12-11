@@ -1017,7 +1017,7 @@ def main() -> int:
         (messenger / "RazLocalTranslator.java", "isDialogTranslated"),
         (messenger / "RazIdDateEstimator.java", "public static String estimate"),
         (profile, "import org.telegram.messenger.RazIdDateEstimator;"),
-        (profile, "razCopyNameView.setOnClickListener"),
+        (profile, "nameTextView.setOnClickListener"),
         (profile, "Account est.: "),
         (dialog, "RazLocalTranslator.showLanguagePicker(context)"),
         (messenger / "RazLocalTranslator.java", "showLanguagePicker"),
