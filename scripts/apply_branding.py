@@ -1006,6 +1006,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import org.telegram.tgnet.TLRPC;
 
 public final class RazConfig {
     private RazConfig() {
@@ -1987,6 +1988,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.tgnet.TLRPC;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
