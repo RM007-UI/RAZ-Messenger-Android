@@ -4120,7 +4120,7 @@ public class RazAiActivity extends BaseFragment {
                         while (clean.startsWith("-") || clean.startsWith("*") || clean.startsWith("•")) {
                             clean = clean.substring(1).trim();
                         }
-                        if (clean.length() > 2 && Character.isDigit(clean.charAt(0)) && (clean.charAt(1) == "." || clean.charAt(1) == ")")) {
+                        if (clean.length() > 2 && Character.isDigit(clean.charAt(0)) && (clean.charAt(1) == '.' || clean.charAt(1) == ')')) {
                             clean = clean.substring(2).trim();
                         }
                         if (!clean.isEmpty()) {
