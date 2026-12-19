@@ -1352,11 +1352,85 @@ public final class RazConfig {
         return names[month - 1];
     }
 
-    private static boolean customCalendarActive() {
+    public static boolean customCalendarActive() {
         if (!getBool("custom_calendar", true)) {
             return false;
         }
         return !"gregorian".equals(getCalendarType());
+    }
+
+    public static String formatCalendarPattern(String pattern, long millis) {
+        if (!customCalendarActive() || pattern == null || pattern.isEmpty()) {
+            return null;
+        }
+        boolean hasDate = false;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '\\'') {
+                i++;
+                continue;
+            }
+            if (c == 'y' || c == 'M' || c == 'd') {
+                hasDate = true;
+                break;
+            }
+        }
+        if (!hasDate) {
+            return null;
+        }
+        try {
+            String type = getCalendarType();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTimeInMillis(millis);
+            int[] p = dateParts(type, cal);
+            String month = monthName(type, p[1]);
+            StringBuilder out = new StringBuilder();
+            boolean quoted = false;
+            for (int i = 0; i < pattern.length();) {
+                char c = pattern.charAt(i);
+                if (c == '\\'') {
+                    quoted = !quoted;
+                    out.append(c);
+                    i++;
+                    continue;
+                }
+                if (!quoted && (c == 'y' || c == 'M' || c == 'd')) {
+                    int j = i;
+                    while (j < pattern.length() && pattern.charAt(j) == c) {
+                        j++;
+                    }
+                    int count = j - i;
+                    if (c == 'y') {
+                        if (count <= 2) {
+                            out.append(String.format(java.util.Locale.US, "%02d", p[0] % 100));
+                        } else {
+                            out.append(p[0]);
+                        }
+                    } else if (c == 'M') {
+                        if (count >= 3) {
+                            out.append('\\'').append(month).append('\\'');
+                        } else if (count == 2) {
+                            out.append(String.format(java.util.Locale.US, "%02d", p[1]));
+                        } else {
+                            out.append(p[1]);
+                        }
+                    } else {
+                        if (count >= 2) {
+                            out.append(String.format(java.util.Locale.US, "%02d", p[2]));
+                        } else {
+                            out.append(p[2]);
+                        }
+                    }
+                    i = j;
+                } else {
+                    out.append(c);
+                    i++;
+                }
+            }
+            return new java.text.SimpleDateFormat(out.toString(), java.util.Locale.getDefault()).format(new java.util.Date(millis));
+        } catch (Throwable error) {
+            return null;
+        }
     }
 
     public static String formatCalendarChatDate(long dateSeconds, boolean checkYear) {
@@ -1478,6 +1552,93 @@ public final class RazConfig {
         } catch (Throwable error) {
             return false;
         }
+    }
+}
+''', encoding="utf-8")
+
+    (messenger_dir / "RazDateFormatter.java").write_text('''package org.telegram.messenger;
+
+import org.telegram.messenger.time.FastDateFormat;
+
+import java.text.FieldPosition;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
+public class RazDateFormatter extends FastDateFormat {
+    private final String razPattern;
+    private final FastDateFormat razFallback;
+
+    public RazDateFormatter(String pattern, Locale locale) {
+        super(pattern, TimeZone.getDefault(), locale);
+        this.razPattern = pattern;
+        this.razFallback = FastDateFormat.getInstance(pattern, locale);
+    }
+
+    private String convert(long millis) {
+        String converted = RazConfig.formatCalendarPattern(razPattern, millis);
+        return converted != null ? converted : razFallback.format(millis);
+    }
+
+    private String convert(Date date) {
+        if (date == null) {
+            return null;
+        }
+        return convert(date.getTime());
+    }
+
+    @Override
+    public String format(long millis) {
+        return convert(millis);
+    }
+
+    @Override
+    public String format(Date date) {
+        return convert(date);
+    }
+
+    @Override
+    public String format(Calendar calendar) {
+        if (calendar == null) {
+            return null;
+        }
+        return convert(calendar.getTimeInMillis());
+    }
+
+    @Override
+    public StringBuffer format(long millis, StringBuffer buf) {
+        return buf.append(convert(millis));
+    }
+
+    @Override
+    public StringBuffer format(Date date, StringBuffer buf) {
+        if (date == null) {
+            return buf;
+        }
+        return buf.append(convert(date.getTime()));
+    }
+
+    @Override
+    public StringBuffer format(Calendar calendar, StringBuffer buf) {
+        if (calendar == null) {
+            return buf;
+        }
+        return buf.append(convert(calendar.getTimeInMillis()));
+    }
+
+    @Override
+    public StringBuffer format(Object obj, StringBuffer toAppendTo, FieldPosition pos) {
+        if (obj instanceof Date) {
+            return format((Date) obj, toAppendTo);
+        }
+        if (obj instanceof Number) {
+            return format(((Number) obj).longValue(), toAppendTo);
+        }
+        if (obj instanceof Calendar) {
+            return format((Calendar) obj, toAppendTo);
+        }
+        return razFallback.format(obj, toAppendTo, pos);
     }
 }
 ''', encoding="utf-8")
@@ -1796,6 +1957,17 @@ public class RazSettingsActivity extends BaseFragment {
     # Time seconds and number formatting.
     locale_path = messenger_dir / "LocaleController.java"
     locale = locale_path.read_text(encoding="utf-8")
+    locale = one(
+        r'(    private FastDateFormat createFormatter\(Locale locale, String format, String defaultFormat\) \{\n        if \(format == null \|\| format\.length\(\) == 0\) \{\n            format = defaultFormat;\n        \}\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.customCalendarActive()) {\n'
+        '            try {\n'
+        '                return new org.telegram.messenger.RazDateFormatter(format, locale);\n'
+        '            } catch (Throwable ignored) {\n'
+        '            }\n'
+        '        }\n',
+        locale,
+        "LocaleController createFormatter calendar",
+    )
     locale = one(
         r'(    public FastDateFormat getFormatterDay\(\) \{\n)',
         r'\1        if (org.telegram.messenger.RazConfig.getBool("show_seconds", true)) {\n            return getFormatterDayWithSeconds();\n        }\n',
@@ -2171,6 +2343,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.TLRPC;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -2201,6 +2374,92 @@ public final class RazVault {
         try {
             prefs().edit().putString("entries", array.toString()).apply();
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static File mediaDir() {
+        File dir = new File(ApplicationLoader.applicationContext.getFilesDir(), "raz_vault_media");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    private static void prepend(JSONObject item) {
+        try {
+            JSONArray array = read();
+            JSONArray next = new JSONArray();
+            next.put(item);
+            for (int i = 0; i < array.length() && i < MAX_ENTRIES - 1; i++) {
+                next.put(array.get(i));
+            }
+            write(next);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String saveMediaFile(int account, long dialogId, int messageId, TLRPC.Message message) {
+        try {
+            if (message == null || account <= 0 || DialogObject.isEncryptedDialog(dialogId)) {
+                return "";
+            }
+            File source = null;
+            if (message.attachPath != null && !message.attachPath.isEmpty()) {
+                File candidate = new File(message.attachPath);
+                if (candidate.exists() && candidate.isFile() && candidate.length() > 0) {
+                    source = candidate;
+                }
+            }
+            if (source == null) {
+                File candidate = FileLoader.getInstance(account).getPathToMessage(message);
+                if (candidate != null && candidate.exists() && candidate.isFile() && candidate.length() > 0) {
+                    source = candidate;
+                }
+            }
+            if (source == null && message.media != null) {
+                if (message.media.document != null) {
+                    File candidate = FileLoader.getInstance(account).getPathToAttach(message.media.document, true);
+                    if (candidate != null && candidate.exists() && candidate.isFile() && candidate.length() > 0) {
+                        source = candidate;
+                    }
+                } else if (message.media.photo != null && message.media.photo.sizes != null) {
+                    for (TLRPC.PhotoSize size : message.media.photo.sizes) {
+                        if (size != null && size.location != null) {
+                            File candidate = FileLoader.getInstance(account).getPathToAttach(size, true);
+                            if (candidate != null && candidate.exists() && candidate.isFile() && candidate.length() > 0) {
+                                source = candidate;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (source == null) {
+                return "";
+            }
+            String suffix = "";
+            String sourceName = source.getName();
+            int dot = sourceName.lastIndexOf('.');
+            if (dot >= 0 && dot + 1 < sourceName.length()) {
+                suffix = sourceName.substring(dot);
+                if (suffix.length() > 10) {
+                    suffix = suffix.substring(0, 10);
+                }
+            }
+            String name = "vault_" + dialogId + "_" + messageId + suffix;
+            File target = new File(mediaDir(), name);
+            FileInputStream input = new FileInputStream(source);
+            FileOutputStream output = new FileOutputStream(target);
+            byte[] buffer = new byte[32768];
+            int read;
+            while ((read = input.read(buffer)) > 0) {
+                output.write(buffer, 0, read);
+            }
+            output.close();
+            input.close();
+            return name;
+        } catch (Throwable error) {
+            return "";
         }
     }
 
@@ -2267,6 +2526,7 @@ public final class RazVault {
                 continue;
             }
             String text = "";
+            String media = "";
             try {
                 TLRPC.Message message = controller.getMessagesStorage().getMessage(dialogId, id);
                 if (message != null) {
@@ -2278,11 +2538,22 @@ public final class RazVault {
                             text = "[photo]";
                         }
                     }
+                    media = saveMediaFile(account, dialogId, id, message);
                 }
             } catch (Throwable error) {
                 FileLog.e("RAZ vault read delete message", error);
             }
-            add("deleted", dialogId, id, text, "");
+            try {
+                JSONObject item = new JSONObject();
+                item.put("type", "deleted");
+                item.put("dialog", dialogId);
+                item.put("message", id);
+                item.put("text", text);
+                item.put("media", media);
+                item.put("time", System.currentTimeMillis());
+                prepend(item);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -2297,11 +2568,72 @@ public final class RazVault {
         if (!RazConfig.getBool("deleted_vault", true)) {
             return;
         }
-        add("edited", dialogId, messageId, oldText, newText);
+        if (oldText == null) {
+            oldText = "";
+        }
+        if (newText == null) {
+            newText = "";
+        }
+        if (oldText.equals(newText)) {
+            return;
+        }
+        try {
+            JSONArray array = read();
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.getJSONObject(i);
+                if ("edited".equals(item.optString("type")) && item.optLong("dialog") == dialogId && item.optLong("message") == messageId) {
+                    JSONArray history = item.optJSONArray("history");
+                    if (history == null) {
+                        history = new JSONArray();
+                        String first = item.optString("text", "");
+                        String last = item.optString("new_text", "");
+                        if (!first.isEmpty()) {
+                            history.put(first);
+                        }
+                        if (!last.isEmpty() && !last.equals(first)) {
+                            history.put(last);
+                        }
+                    }
+                    String lastText = history.length() > 0 ? history.optString(history.length() - 1, "") : "";
+                    if (newText.equals(lastText)) {
+                        return;
+                    }
+                    if (!oldText.isEmpty() && !oldText.equals(lastText)) {
+                        history.put(oldText);
+                    }
+                    history.put(newText);
+                    item.put("history", history);
+                    item.put("text", history.optString(0, oldText));
+                    item.put("new_text", newText);
+                    item.put("time", System.currentTimeMillis());
+                    write(array);
+                    return;
+                }
+            }
+            JSONObject item = new JSONObject();
+            item.put("type", "edited");
+            item.put("dialog", dialogId);
+            item.put("message", messageId);
+            item.put("text", oldText);
+            item.put("new_text", newText);
+            JSONArray history = new JSONArray();
+            if (!oldText.isEmpty()) {
+                history.put(oldText);
+            }
+            history.put(newText);
+            item.put("history", history);
+            item.put("time", System.currentTimeMillis());
+            prepend(item);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static String formatTime(long time) {
         try {
+            String custom = RazConfig.formatCalendarPattern("yyyy-MM-dd HH:mm", time);
+            if (custom != null) {
+                return custom;
+            }
             return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(time));
         } catch (Throwable ignored) {
             return "";
@@ -2312,31 +2644,82 @@ public final class RazVault {
         return searchText("");
     }
 
-    public static String searchText(String query) {
-        JSONArray array = read();
-        if (array.length() == 0) {
-            return "No deleted or edited messages saved yet.";
-        }
-        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    public static String describeEntry(JSONObject item) {
         StringBuilder builder = new StringBuilder();
-        int shown = 0;
+        String text = item.optString("text", "");
+        String newText = item.optString("new_text", "");
+        String media = item.optString("media", "");
+        builder.append("[").append(item.optString("type", "?")).append("] ").append(formatTime(item.optLong("time")))
+                .append(" | dialog ").append(item.optLong("dialog")).append(" | message #").append(item.optLong("message")).append("\\n");
+        JSONArray history = item.optJSONArray("history");
+        if (history != null && history.length() > 0) {
+            for (int i = 0; i < history.length(); i++) {
+                builder.append("  v").append(i + 1).append(": ").append(history.optString(i, "")).append("\\n");
+            }
+        } else {
+            if (!text.isEmpty()) {
+                builder.append("Old: ").append(text).append("\\n");
+            }
+            if (!newText.isEmpty()) {
+                builder.append("New: ").append(newText).append("\\n");
+            }
+        }
+        if (!media.isEmpty()) {
+            builder.append("Media saved: ").append(media).append("\\n");
+        }
+        return builder.toString();
+    }
+
+    public static JSONArray entries(String query) {
+        JSONArray array = read();
+        JSONArray result = new JSONArray();
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         for (int i = 0; i < array.length(); i++) {
             try {
                 JSONObject item = array.getJSONObject(i);
-                String text = item.optString("text", "");
-                String newText = item.optString("new_text", "");
-                String block = "[" + item.optString("type", "?") + "] " + formatTime(item.optLong("time"))
-                        + " | dialog " + item.optLong("dialog") + " | message #" + item.optLong("message") + "\\n"
-                        + (text.isEmpty() ? "" : "Old: " + text + "\\n")
-                        + (newText.isEmpty() ? "" : "New: " + newText + "\\n") + "\\n";
-                if (needle.isEmpty() || block.toLowerCase(Locale.ROOT).contains(needle)) {
-                    builder.append(block);
-                    shown++;
+                if (needle.isEmpty() || describeEntry(item).toLowerCase(Locale.ROOT).contains(needle)) {
+                    result.put(item);
                 }
             } catch (Throwable ignored) {
             }
         }
-        return shown == 0 ? "No vault entries match the search." : builder.toString();
+        return result;
+    }
+
+    public static File exportMedia(Context context, String mediaName) throws Exception {
+        if (mediaName == null || mediaName.isEmpty()) {
+            return null;
+        }
+        File source = new File(mediaDir(), mediaName);
+        if (!source.exists()) {
+            return null;
+        }
+        File target = new File(context.getCacheDir(), mediaName);
+        FileInputStream input = new FileInputStream(source);
+        FileOutputStream output = new FileOutputStream(target);
+        byte[] buffer = new byte[32768];
+        int read;
+        while ((read = input.read(buffer)) > 0) {
+            output.write(buffer, 0, read);
+        }
+        output.close();
+        input.close();
+        return target;
+    }
+
+    public static String searchText(String query) {
+        JSONArray array = entries(query);
+        if (array.length() == 0) {
+            return read().length() == 0 ? "No deleted or edited messages saved yet." : "No vault entries match the search.";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < array.length(); i++) {
+            try {
+                builder.append(describeEntry(array.getJSONObject(i))).append("\\n");
+            } catch (Throwable ignored) {
+            }
+        }
+        return builder.toString();
     }
 
     public static File exportZip(Context context) throws Exception {
@@ -2348,12 +2731,36 @@ public final class RazVault {
         zip.putNextEntry(new ZipEntry("settings.json"));
         zip.write(RazConfig.exportJson().getBytes("UTF-8"));
         zip.closeEntry();
+        File[] mediaFiles = mediaDir().listFiles();
+        if (mediaFiles != null) {
+            for (File mediaFile : mediaFiles) {
+                if (mediaFile != null && mediaFile.isFile()) {
+                    zip.putNextEntry(new ZipEntry("media/" + mediaFile.getName()));
+                    FileInputStream mediaInput = new FileInputStream(mediaFile);
+                    byte[] buffer = new byte[32768];
+                    int read;
+                    while ((read = mediaInput.read(buffer)) > 0) {
+                        zip.write(buffer, 0, read);
+                    }
+                    mediaInput.close();
+                    zip.closeEntry();
+                }
+            }
+        }
         zip.close();
         return file;
     }
 
     public static void clear() {
         prefs().edit().remove("entries").apply();
+        File[] mediaFiles = mediaDir().listFiles();
+        if (mediaFiles != null) {
+            for (File mediaFile : mediaFiles) {
+                if (mediaFile != null) {
+                    mediaFile.delete();
+                }
+            }
+        }
     }
 }
 ''', encoding="utf-8")
@@ -2379,6 +2786,8 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.RazVault;
@@ -2390,6 +2799,71 @@ import org.telegram.ui.Components.LayoutHelper;
 import java.io.File;
 
 public class RazVaultActivity extends BaseFragment {
+
+    private void rebuild(Context context, LinearLayout listBox, String query) {
+        listBox.removeAllViews();
+        JSONArray items = RazVault.entries(query);
+        if (items.length() == 0) {
+            TextView empty = new TextView(context);
+            empty.setText(query == null || query.trim().isEmpty() ? "No deleted or edited messages saved yet." : "No vault entries match the search.");
+            empty.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            listBox.addView(empty);
+            return;
+        }
+        for (int i = 0; i < items.length(); i++) {
+            try {
+                final JSONObject item = items.getJSONObject(i);
+                LinearLayout card = new LinearLayout(context);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8));
+                TextView body = new TextView(context);
+                body.setText(RazVault.describeEntry(item));
+                body.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+                body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+                card.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                final long dialogId = item.optLong("dialog", 0);
+                final int messageId = item.optInt("message", 0);
+                if (dialogId != 0 && messageId > 0) {
+                    Button open = new Button(context);
+                    open.setText("Open in chat");
+                    open.setOnClickListener(v -> presentFragment(ChatActivity.of(dialogId, messageId)));
+                    row.addView(open);
+                }
+                final String media = item.optString("media", "");
+                if (!media.isEmpty()) {
+                    Button share = new Button(context);
+                    share.setText("Save / share media");
+                    share.setOnClickListener(v -> shareMedia(context, media));
+                    row.addView(share);
+                }
+                card.addView(row);
+                listBox.addView(card);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void shareMedia(Context context, String mediaName) {
+        try {
+            File file = RazVault.exportMedia(context, mediaName);
+            if (file == null) {
+                Toast.makeText(context, "Media file not found", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", file);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (getParentActivity() != null) {
+                getParentActivity().startActivity(Intent.createChooser(intent, "Save or share media"));
+            }
+        } catch (Throwable error) {
+            Toast.makeText(context, "Media export failed: " + error.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
 
     @Override
     public View createView(Context context) {
@@ -2416,13 +2890,11 @@ public class RazVaultActivity extends BaseFragment {
         root.addView(search, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         ScrollView scrollView = new ScrollView(context);
-        TextView text = new TextView(context);
-        text.setText(RazVault.listText());
-        text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        text.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        text.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12));
-        scrollView.addView(text, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout listBox = new LinearLayout(context);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scrollView.addView(listBox, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         root.addView(scrollView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        rebuild(context, listBox, "");
 
         search.addTextChangedListener(new TextWatcher() {
             @Override
@@ -2431,7 +2903,7 @@ public class RazVaultActivity extends BaseFragment {
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                text.setText(RazVault.searchText(s == null ? "" : s.toString()));
+                rebuild(context, listBox, s == null ? "" : s.toString());
             }
 
             @Override
@@ -2444,7 +2916,7 @@ public class RazVaultActivity extends BaseFragment {
         copy.setOnClickListener(v -> {
             try {
                 ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("RAZ Vault", text.getText().toString()));
+                cm.setPrimaryClip(ClipData.newPlainText("RAZ Vault", RazVault.searchText(search.getText().toString())));
                 Toast.makeText(context, "Vault copied", Toast.LENGTH_SHORT).show();
             } catch (Throwable ignored) {
             }
@@ -2452,7 +2924,7 @@ public class RazVaultActivity extends BaseFragment {
         root.addView(copy);
 
         Button export = new Button(context);
-        export.setText("Export ZIP backup (vault + settings)");
+        export.setText("Export ZIP backup (vault + media + settings)");
         export.setOnClickListener(v -> {
             try {
                 File file = RazVault.exportZip(context);
@@ -2472,7 +2944,7 @@ public class RazVaultActivity extends BaseFragment {
         clear.setText("Clear vault");
         clear.setOnClickListener(v -> {
             RazVault.clear();
-            text.setText(RazVault.listText());
+            rebuild(context, listBox, search.getText().toString());
             Toast.makeText(context, "Vault cleared", Toast.LENGTH_SHORT).show();
         });
         root.addView(clear);
@@ -2748,6 +3220,55 @@ public final class RazProxyScraper {
         chat,
         "ChatActivity copy attribution",
     )
+    # Save all secret media modes: photos, videos, voice-once and round-once.
+    chat = one(
+        r'\} else if \(message\.needDrawBluredPreview\(\)\) \{\n                Runnable openAction = sendSecretMessageRead',
+        '} else if (message.needDrawBluredPreview() && !(org.telegram.messenger.RazConfig.getBool("save_secret_media", true) && !message.hasExtendedMediaPreview())) {\n                Runnable openAction = sendSecretMessageRead',
+        chat,
+        "ChatActivity secret media tap path",
+    )
+    chat = one(
+        r'\} else if \(selectedObject\.isMusic\(\) && !noforwardsOrPaidMedia && !selectedObject\.isVoiceOnce\(\) && !selectedObject\.isRoundOnce\(\)\) \{',
+        '} else if (selectedObject.isMusic() && (!noforwardsOrPaidMedia || org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) && ((!selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) || org.telegram.messenger.RazConfig.getBool("save_secret_media", true))) {',
+        chat,
+        "ChatActivity secret media music menu",
+    )
+    chat = one(
+        r'\} else if \(selectedObject\.isDocument\(\) && !noforwardsOrPaidMedia && !selectedObject\.isVoiceOnce\(\) && !selectedObject\.isRoundOnce\(\)\) \{',
+        '} else if ((selectedObject.isDocument() || (org.telegram.messenger.RazConfig.getBool("save_secret_media", true) && (selectedObject.isVoiceOnce() || selectedObject.isRoundOnce()))) && (!noforwardsOrPaidMedia || org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) && ((!selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) || org.telegram.messenger.RazConfig.getBool("save_secret_media", true))) {',
+        chat,
+        "ChatActivity secret media document menu",
+    )
+    chat = one(
+        r'\} else if \(type == 6 && !noforwardsOrPaidMedia && !selectedObject\.hasRevealedExtendedMedia\(\)\) \{\n                    if \(!selectedObject\.needDrawBluredPreview\(\) && !selectedObject\.isVoiceOnce\(\) && !selectedObject\.isRoundOnce\(\)\) \{',
+        '} else if (type == 6 && (!noforwardsOrPaidMedia || org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) && !selectedObject.hasRevealedExtendedMedia()) {\n                    if ((!selectedObject.needDrawBluredPreview() && !selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) || org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) {',
+        chat,
+        "ChatActivity secret media gallery menu",
+    )
+    chat = one(
+        r'if \(type == 4 && !noforwardsOrPaidMedia && !selectedObject\.hasRevealedExtendedMedia\(\) && !selectedObject\.needDrawBluredPreview\(\)\) \{',
+        'if (type == 4 && (!noforwardsOrPaidMedia || org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) && !selectedObject.hasRevealedExtendedMedia() && (!selectedObject.needDrawBluredPreview() || org.telegram.messenger.RazConfig.getBool("save_secret_media", true))) {',
+        chat,
+        "ChatActivity secret media video menu",
+    )
+    chat = one(
+        r'\} else if \(selectedObject\.isMusic\(\) && !selectedObject\.isVoiceOnce\(\) && !selectedObject\.isRoundOnce\(\)\) \{',
+        '} else if (selectedObject.isMusic() && ((!selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) || org.telegram.messenger.RazConfig.getBool("save_secret_media", true))) {',
+        chat,
+        "ChatActivity secret media video music menu",
+    )
+    chat = one(
+        r'\} else if \(!selectedObject\.isVideo\(\) && selectedObject\.getDocument\(\) != null && !selectedObject\.isVoiceOnce\(\) && !selectedObject\.isRoundOnce\(\)\) \{',
+        '} else if (!selectedObject.isVideo() && selectedObject.getDocument() != null && ((!selectedObject.isVoiceOnce() && !selectedObject.isRoundOnce()) || org.telegram.messenger.RazConfig.getBool("save_secret_media", true))) {',
+        chat,
+        "ChatActivity secret media video document menu",
+    )
+    chat = one(
+        r'if \(messageObject\.isVoiceOnce\(\) \|\| messageObject\.isRoundOnce\(\)\) \{\n                if \(secretVoicePlayer != null && secretVoicePlayer\.isShown\(\)\) return false;',
+        'if ((messageObject.isVoiceOnce() || messageObject.isRoundOnce()) && !org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) {\n                if (secretVoicePlayer != null && secretVoicePlayer.isShown()) return false;',
+        chat,
+        "ChatActivity secret voice normal playback",
+    )
     chat = one(
         r'(        \} else if \(id == NotificationCenter\.messagesDeleted\) \{\n            boolean scheduled = \(Boolean\) args\[2\];\n            if \(scheduled != \(chatMode == MODE_SCHEDULED\)\) \{\n                return;\n            \}\n)',
         r'\1            if (!scheduled && org.telegram.messenger.RazConfig.getBool("keep_deleted_messages", true) && !(args.length > 4 && (boolean) args[4]) && !(args.length > 3 && (boolean) args[3])) {\n'
@@ -2884,20 +3405,39 @@ public final class RazProxyScraper {
     messages_controller = one(
         r'                arrayList\.addAll\(update\.messages\);\n            \} else if \(baseUpdate instanceof TL_update\.TL_updateChannel\) \{',
         '                arrayList.addAll(update.messages);\n'
-        '                RazVault.recordDelete(currentAccount, dialogId, update.messages);\n'
+        '                RazVault.recordDelete(currentAccount, dialogId, update.messages, this);\n'
         '            } else if (baseUpdate instanceof TL_update.TL_updateChannel) {',
         messages_controller,
         "MessagesController vault channel delete",
     )
     messages_controller = one(
-        r'(                if \(!fromGetDifference\) \{\n                    for \(int a = 0, count = message\.entities\.size\(\); a < count; a\+\+\) \{)',
+        r'(                MessageObject\.getDialogId\(message\);\n\n                ConcurrentHashMap<Long, Integer> read_max)',
+        '                MessageObject.getDialogId(message);\n'
         '                if (!fromGetDifference) {\n'
-        '                    TLRPC.Message razOld = getMessagesStorage().getMessage(message.dialog_id, message.id);\n'
-        '                    RazVault.recordEdit(currentAccount, message.dialog_id, message.id, razOld != null && razOld.message != null ? razOld.message : "", message.message);\n'
-        '                    for (int a = 0, count = message.entities.size(); a < count; a++) {',
+        '                    try {\n'
+        '                        TLRPC.Message razOld = getMessagesStorage().getMessage(message.dialog_id, message.id);\n'
+        '                        RazVault.recordEdit(currentAccount, message.dialog_id, message.id, razOld != null && razOld.message != null ? razOld.message : "", message.message);\n'
+        '                    } catch (Throwable ignored) {\n'
+        '                    }\n'
+        '                }\n'
+        '\n'
+        '                ConcurrentHashMap<Long, Integer> read_max',
         messages_controller,
         "MessagesController vault edit",
     )
+    # Capture local edits before the request is sent so every version is kept.
+    send_messages_path = messenger_dir / "SendMessagesHelper.java"
+    send_messages = send_messages_path.read_text(encoding="utf-8")
+    send_messages = one(
+        r'(    public int editMessage\(MessageObject messageObject, String message, boolean searchLinks, final BaseFragment fragment, ArrayList<TLRPC\.MessageEntity> entities, int scheduleDate, int scheduleRepeatPeriod\) \{\n        if \(fragment == null \|\| fragment\.getParentActivity\(\) == null\) \{\n            return 0;\n        \}\n)',
+        r'\1        if (messageObject != null && messageObject.messageOwner != null) {\n'
+        '            String razOldEdit = messageObject.messageOwner.message == null ? "" : messageObject.messageOwner.message;\n'
+        '            RazVault.recordEdit(currentAccount, messageObject.getDialogId(), messageObject.getId(), razOldEdit, message == null ? "" : message);\n'
+        '        }\n',
+        send_messages,
+        "SendMessagesHelper edit history",
+    )
+    send_messages_path.write_text(send_messages, encoding="utf-8")
     messages_controller = one(
         r'(        final boolean scheduled = mode == ChatActivity\.MODE_SCHEDULED;\n        final boolean quickReplies)',
         '        if (dialogId != 0 && messages != null && !cacheOnly && RazConfig.getBool("deleted_vault", true)) {\n'
