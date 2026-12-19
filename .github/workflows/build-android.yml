@@ -61,8 +61,14 @@ jobs:
           if (( ${#missing[@]} == 0 )); then
             echo "RAZ_RELEASE_READY=true" >> "$GITHUB_ENV"
             echo "All release secrets are present. Building a signed stable release."
+            echo "## RAZ build mode: signed stable release" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "RAZ_RELEASE_READY=false" >> "$GITHUB_ENV"
+            {
+              echo "## RAZ build mode: debug test APK (no release published)"
+              echo ""
+              echo "Missing GitHub Actions secrets: ${missing[*]}"
+            } >> "$GITHUB_STEP_SUMMARY"
             printf '::warning::Stable release skipped because GitHub Actions secrets are missing: %s\n' "${missing[*]}"
             echo "::warning::Building a debug test APK with the same changes instead. Add the missing secrets in Settings > Secrets and variables > Actions to publish a stable release."
             if [[ -z "$TG_API_ID" && -z "$TG_API_HASH" ]]; then
