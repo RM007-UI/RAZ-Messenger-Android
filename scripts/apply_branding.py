@@ -1051,7 +1051,8 @@ public final class RazConfig {
             "liquid_glass",
             "settings_backup",
             "translator_online",
-            "deleted_vault"
+            "deleted_vault",
+            "keep_deleted_messages"
     };
 
     public static final String[] TITLES = new String[] {
@@ -1093,13 +1094,14 @@ public final class RazConfig {
             "Liquid glass navigation",
             "Settings backup and restore",
             "Online translator provider",
-            "Deleted messages and edit history vault"
+            "Deleted messages and edit history vault",
+            "Keep deleted messages in chat"
     };
 
     public static final boolean[] DEFAULTS = new boolean[] {
             true, true, true, true, true, true, true, true, true, true, true, true,
             true, true, true, true, true, true, true, true, true, true, true,
-            true, true, true, true, false, true, true, true, true, true, true, true, true, true, false, true
+            true, true, true, true, false, true, true, true, true, true, true, true, true, true, false, true, true
     };
 
     private static SharedPreferences prefs() {
@@ -1290,6 +1292,149 @@ public final class RazConfig {
         }
         setString("calendar_type", "jalali");
         return "Jalali";
+    }
+
+    private static final String[] JALALI_MONTHS = new String[]{"فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"};
+    private static final String[] HIJRI_MONTHS = new String[]{"محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"};
+
+    private static int[] toJalali(int gy, int gm, int gd) {
+        int[] gDays = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+        int gy2 = gm > 2 ? gy + 1 : gy;
+        int days = 355666 + (365 * gy) + ((gy2 + 3) / 4) - ((gy2 + 99) / 100) + ((gy2 + 399) / 400) + gd + gDays[gm - 1];
+        int jy = -1595 + (33 * (days / 12053));
+        days %= 12053;
+        jy += 4 * (days / 1461);
+        days %= 1461;
+        if (days > 365) {
+            jy += (days - 1) / 365;
+            days = (days - 1) % 365;
+        }
+        int jm;
+        int jd;
+        if (days < 186) {
+            jm = 1 + days / 31;
+            jd = 1 + days % 31;
+        } else {
+            jm = 7 + (days - 186) / 30;
+            jd = 1 + (days - 186) % 30;
+        }
+        return new int[]{jy, jm, jd};
+    }
+
+    private static int[] toHijri(int gy, int gm, int gd) {
+        int jd = gregorianToJdn(gy, gm, gd);
+        int l = jd - 1948440 + 10632;
+        int n = (l - 1) / 10631;
+        l = l - 10631 * n + 354;
+        int j = ((10985 - l) / 5316) * ((50 * l) / 17719) + (l / 5670) * ((43 * l) / 15238);
+        l = l - ((30 - j) / 15) * ((17719 * j) / 50) - (j / 16) * ((15238 * j) / 43) + 29;
+        int month = (24 * l) / 709;
+        int day = l - (709 * month) / 24;
+        int year = 30 * n + j - 30;
+        return new int[]{year, month, day};
+    }
+
+    private static int[] dateParts(String type, java.util.Calendar cal) {
+        int gy = cal.get(java.util.Calendar.YEAR);
+        int gm = cal.get(java.util.Calendar.MONTH) + 1;
+        int gd = cal.get(java.util.Calendar.DAY_OF_MONTH);
+        if ("hijri".equals(type)) {
+            return toHijri(gy, gm, gd);
+        }
+        return toJalali(gy, gm, gd);
+    }
+
+    private static String monthName(String type, int month) {
+        String[] names = "hijri".equals(type) ? HIJRI_MONTHS : JALALI_MONTHS;
+        if (month < 1 || month > 12) {
+            return String.valueOf(month);
+        }
+        return names[month - 1];
+    }
+
+    private static boolean customCalendarActive() {
+        if (!getBool("custom_calendar", true)) {
+            return false;
+        }
+        return !"gregorian".equals(getCalendarType());
+    }
+
+    public static String formatCalendarChatDate(long dateSeconds, boolean checkYear) {
+        if (!customCalendarActive()) {
+            return null;
+        }
+        try {
+            String type = getCalendarType();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTimeInMillis(dateSeconds * 1000L);
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            int[] p = dateParts(type, cal);
+            int[] today = dateParts(type, now);
+            String result = p[2] + " " + monthName(type, p[1]);
+            if (p[0] != today[0]) {
+                result = result + " " + p[0];
+            }
+            return result;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    public static String formatCalendarListDate(long dateSeconds) {
+        if (!customCalendarActive()) {
+            return null;
+        }
+        try {
+            String type = getCalendarType();
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTimeInMillis(dateSeconds * 1000L);
+            long diff = System.currentTimeMillis() - dateSeconds * 1000L;
+            int dayDiff = cal.get(java.util.Calendar.DAY_OF_YEAR) - now.get(java.util.Calendar.DAY_OF_YEAR);
+            if (cal.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) && (dayDiff == 0 || dayDiff == -1 && diff < 8L * 60L * 60L * 1000L)) {
+                return LocaleController.getInstance().getFormatterDay().format(new java.util.Date(dateSeconds * 1000L));
+            }
+            int[] p = dateParts(type, cal);
+            int[] today = dateParts(type, now);
+            String result = p[2] + " " + monthName(type, p[1]);
+            if (p[0] != today[0]) {
+                result = result + " " + p[0];
+            }
+            return result;
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    public static String formatCalendarShortDate(long dateSeconds, boolean withToday, boolean small) {
+        if (!customCalendarActive()) {
+            return null;
+        }
+        try {
+            String type = getCalendarType();
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTimeInMillis(dateSeconds * 1000L);
+            boolean sameYear = cal.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR);
+            if (sameYear && cal.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)) {
+                if (withToday) {
+                    return LocaleController.getString(R.string.ShortToday);
+                }
+                return LocaleController.getInstance().getFormatterDay().format(new java.util.Date(dateSeconds * 1000L));
+            }
+            if (sameYear && cal.get(java.util.Calendar.DAY_OF_YEAR) + 1 == now.get(java.util.Calendar.DAY_OF_YEAR)) {
+                return LocaleController.getString("Yesterday", R.string.Yesterday);
+            }
+            int[] p = dateParts(type, cal);
+            int[] today = dateParts(type, now);
+            String result = p[2] + " " + monthName(type, p[1]);
+            if (!small && p[0] != today[0]) {
+                result = result + " " + p[0];
+            }
+            return result;
+        } catch (Throwable error) {
+            return null;
+        }
     }
 
     public static String getTranslatorProvider() {
@@ -1667,6 +1812,42 @@ public class RazSettingsActivity extends BaseFragment {
         '        }\n',
         locale,
         "LocaleController.formatShortNumber",
+    )
+    locale = one(
+        r'(    public static String formatDateChat\(long date, boolean checkYear\) \{\n)',
+        r'\1        String razDate = org.telegram.messenger.RazConfig.formatCalendarChatDate(date, checkYear);\n'
+        '        if (razDate != null) {\n'
+        '            return razDate;\n'
+        '        }\n',
+        locale,
+        "LocaleController.formatDateChat calendar",
+    )
+    locale = one(
+        r'(    public static String formatSmallDateChat\(long date, boolean full\) \{\n)',
+        r'\1        String razSmallDate = org.telegram.messenger.RazConfig.formatCalendarShortDate(date, false, !full);\n'
+        '        if (razSmallDate != null) {\n'
+        '            return razSmallDate;\n'
+        '        }\n',
+        locale,
+        "LocaleController.formatSmallDateChat calendar",
+    )
+    locale = one(
+        r'(    public static String formatDate\(long date, boolean withToday\) \{\n)',
+        r'\1        String razShortDate = org.telegram.messenger.RazConfig.formatCalendarShortDate(date, withToday, false);\n'
+        '        if (razShortDate != null) {\n'
+        '            return razShortDate;\n'
+        '        }\n',
+        locale,
+        "LocaleController.formatDate calendar",
+    )
+    locale = one(
+        r'(    public static String stringForMessageListDate\(long date\) \{\n)',
+        r'\1        String razListDate = org.telegram.messenger.RazConfig.formatCalendarListDate(date);\n'
+        '        if (razListDate != null) {\n'
+        '            return razListDate;\n'
+        '        }\n',
+        locale,
+        "LocaleController.stringForMessageListDate calendar",
     )
     locale_path.write_text(locale, encoding="utf-8")
 
@@ -2053,6 +2234,27 @@ public final class RazVault {
             if (id != null) {
                 add("deleted", dialogId, id, "", "");
             }
+        }
+    }
+
+    public static void markDeleted(long dialogId, int messageId) {
+        if (messageId <= 0 || dialogId == 0 || !RazConfig.getBool("keep_deleted_messages", true)) {
+            return;
+        }
+        try {
+            prefs().edit().putBoolean("del_" + dialogId + "_" + messageId, true).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isDeleted(long dialogId, int messageId) {
+        if (messageId <= 0 || dialogId == 0 || !RazConfig.getBool("keep_deleted_messages", true)) {
+            return false;
+        }
+        try {
+            return prefs().getBoolean("del_" + dialogId + "_" + messageId, false);
+        } catch (Throwable error) {
+            return false;
         }
     }
 
@@ -2471,6 +2673,12 @@ public final class RazProxyScraper {
         message_object,
         "MessageObject.isSecretPhotoOrVideo",
     )
+    message_object = one(
+        r'(    public boolean deleted;\n)',
+        r'\1    public boolean razDeleted;\n',
+        message_object,
+        "MessageObject razDeleted field",
+    )
     message_object_path.write_text(message_object, encoding="utf-8")
 
     # Message ID and media size next to the timestamp, plus voice-to-music save.
@@ -2492,6 +2700,26 @@ public final class RazProxyScraper {
         r'\1',
         message_cell,
         "ChatMessageCell time extra",
+    )
+    message_cell = one(
+        r'(        timeTextWidth = timeWidth = \(int\) Math\.ceil\(Theme\.chat_timePaint\.measureText\(currentTimeString, 0, currentTimeString == null \? 0 : currentTimeString\.length\(\)\)\);\n)',
+        '        if (messageObject != null && (messageObject.razDeleted || org.telegram.messenger.RazVault.isDeleted(messageObject.getDialogId(), messageObject.getId()))) {\n'
+        '            messageObject.razDeleted = true;\n'
+        '            android.text.SpannableStringBuilder razTime = new android.text.SpannableStringBuilder();\n'
+        '            if (currentTimeString != null) {\n'
+        '                razTime.append(currentTimeString);\n'
+        '            }\n'
+        '            if (razTime.length() > 0) {\n'
+        '                razTime.append("  ");\n'
+        '            }\n'
+        '            int razStart = razTime.length();\n'
+        '            razTime.append("deleted");\n'
+        '            razTime.setSpan(new android.text.style.ForegroundColorSpan(0xFFE53935), razStart, razTime.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);\n'
+        '            currentTimeString = razTime;\n'
+        '        }\n'
+        r'\1',
+        message_cell,
+        "ChatMessageCell deleted badge",
     )
     message_cell_path.write_text(message_cell, encoding="utf-8")
 
@@ -2519,6 +2747,36 @@ public final class RazProxyScraper {
         '                    AndroidUtilities.addToClipboard(razCopy);',
         chat,
         "ChatActivity copy attribution",
+    )
+    chat = one(
+        r'(        \} else if \(id == NotificationCenter\.messagesDeleted\) \{\n            boolean scheduled = \(Boolean\) args\[2\];\n            if \(scheduled != \(chatMode == MODE_SCHEDULED\)\) \{\n                return;\n            \}\n)',
+        r'\1            if (!scheduled && org.telegram.messenger.RazConfig.getBool("keep_deleted_messages", true) && !(args.length > 4 && (boolean) args[4]) && !(args.length > 3 && (boolean) args[3])) {\n'
+        '                long razChannelId = (Long) args[1];\n'
+        '                if (ChatObject.isChannel(currentChat) ? (razChannelId != 0 && razChannelId != -dialog_id) : razChannelId != 0) {\n'
+        '                    return;\n'
+        '                }\n'
+        '                ArrayList<Integer> razKeepIds = (ArrayList<Integer>) args[0];\n'
+        '                if (razKeepIds != null) {\n'
+        '                    for (int razIndex = 0; razIndex < razKeepIds.size(); razIndex++) {\n'
+        '                        int razId = razKeepIds.get(razIndex);\n'
+        '                        org.telegram.messenger.RazVault.markDeleted(dialog_id, razId);\n'
+        '                        MessageObject razMsg = messagesDict[0] != null ? messagesDict[0].get(razId) : null;\n'
+        '                        if (razMsg == null && messagesDict.length > 1 && messagesDict[1] != null) {\n'
+        '                            razMsg = messagesDict[1].get(razId);\n'
+        '                        }\n'
+        '                        if (razMsg != null) {\n'
+        '                            razMsg.razDeleted = true;\n'
+        '                            razMsg.deleted = false;\n'
+        '                        }\n'
+        '                    }\n'
+        '                    if (chatAdapter != null) {\n'
+        '                        chatAdapter.notifyDataSetChanged(true);\n'
+        '                    }\n'
+        '                }\n'
+        '                return;\n'
+        '            }\n',
+        chat,
+        "ChatActivity keep deleted messages",
     )
     chat_path.write_text(chat, encoding="utf-8")
 
@@ -2654,6 +2912,90 @@ public final class RazProxyScraper {
         r'\1        if (RazConfig.getBool("local_unlimited_pins", true)) {\n            maxPinnedDialogsCountDefault = 1000;\n            maxPinnedDialogsCountPremium = 1000;\n        }\n',
         messages_controller,
         "MessagesController unlimited pinned count",
+    )
+    messages_controller = one(
+        r'(                if \(channelId == 0\) \{\n                    for \(int a = 0; a < messages\.size\(\); a\+\+\) \{\n                        Integer id = messages\.get\(a\);\n                        MessageObject obj = dialogMessagesByIds\.get\(id\);\n                        if \(obj != null\) \{\n                            obj\.deleted = true;\n                        \}\n                    \}\n                \} else \{\n                    markDialogMessageAsDeleted\(dialogId, messages\);\n                \}\n                getMessagesStorage\(\)\.markMessagesAsDeleted\(dialogId, messages, true, forAll, 0, topicId\);\n                getMessagesStorage\(\)\.updateDialogsWithDeletedMessages\(dialogId, channelId, messages, null\);\n)',
+        '                boolean razKeepDeleted = dialogId != 0 && !scheduled && !quickReplies && !welcomeMessages && !movedToScheduled && RazConfig.getBool("keep_deleted_messages", true);\n'
+        '                if (razKeepDeleted) {\n'
+        '                    for (int a = 0; a < messages.size(); a++) {\n'
+        '                        RazVault.markDeleted(dialogId, messages.get(a));\n'
+        '                    }\n'
+        '                } else {\n'
+        '                    if (channelId == 0) {\n'
+        '                        for (int a = 0; a < messages.size(); a++) {\n'
+        '                            Integer id = messages.get(a);\n'
+        '                            MessageObject obj = dialogMessagesByIds.get(id);\n'
+        '                            if (obj != null) {\n'
+        '                                obj.deleted = true;\n'
+        '                            }\n'
+        '                        }\n'
+        '                    } else {\n'
+        '                        markDialogMessageAsDeleted(dialogId, messages);\n'
+        '                    }\n'
+        '                    getMessagesStorage().markMessagesAsDeleted(dialogId, messages, true, forAll, 0, topicId);\n'
+        '                    getMessagesStorage().updateDialogsWithDeletedMessages(dialogId, channelId, messages, null);\n'
+        '                }\n',
+        messages_controller,
+        "MessagesController keep deleted messages local",
+    )
+    messages_controller = one(
+        r'(                    if \(dialogId == 0\) \{\n                        for \(int b = 0, size2 = arrayList\.size\(\); b < size2; b\+\+\) \{\n                            Integer id = arrayList\.get\(b\);\n                            MessageObject obj = dialogMessagesByIds\.get\(id\);\n                            if \(obj != null\) \{\n                                if \(BuildVars\.LOGS_ENABLED\) \{\n                                    FileLog\.d\("mark messages " \+ obj\.getId\(\) \+ " deleted"\);\n                                \}\n                                obj\.deleted = true;\n                            \}\n                        \}\n                    \} else \{)',
+        '                    if (dialogId == 0) {\n'
+        '                        for (int b = 0, size2 = arrayList.size(); b < size2; b++) {\n'
+        '                            Integer id = arrayList.get(b);\n'
+        '                            MessageObject obj = dialogMessagesByIds.get(id);\n'
+        '                            if (obj != null) {\n'
+        '                                if (BuildVars.LOGS_ENABLED) {\n'
+        '                                    FileLog.d("mark messages " + obj.getId() + " deleted");\n'
+        '                                }\n'
+        '                                if (RazConfig.getBool("keep_deleted_messages", true)) {\n'
+        '                                    obj.razDeleted = true;\n'
+        '                                } else {\n'
+        '                                    obj.deleted = true;\n'
+        '                                }\n'
+        '                            }\n'
+        '                        }\n'
+        '                    } else {',
+        messages_controller,
+        "MessagesController keep deleted remote update",
+    )
+    messages_controller = one(
+        r'(                                    for \(int b = 0, size2 = arrayList\.size\(\); b < size2; b\+\+\) \{\n                                        if \(obj\.getId\(\) == arrayList\.get\(b\)\) \{\n                                            obj\.deleted = true;\n                                            break;\n                                        \}\n                                    \})',
+        '                                    for (int b = 0, size2 = arrayList.size(); b < size2; b++) {\n'
+        '                                        if (obj.getId() == arrayList.get(b)) {\n'
+        '                                            if (RazConfig.getBool("keep_deleted_messages", true)) {\n'
+        '                                                obj.razDeleted = true;\n'
+        '                                            } else {\n'
+        '                                                obj.deleted = true;\n'
+        '                                            }\n'
+        '                                            break;\n'
+        '                                        }\n'
+        '                                    }',
+        messages_controller,
+        "MessagesController keep deleted remote dialog",
+    )
+    messages_controller = one(
+        r'(        if \(deletedMessages != null\) \{\n            for \(int a = 0, size = deletedMessages\.size\(\); a < size; a\+\+\) \{\n                long key = deletedMessages\.keyAt\(a\);\n                ArrayList<Integer> arrayList = deletedMessages\.valueAt\(a\);\n                getMessagesStorage\(\)\.getStorageQueue\(\)\.postRunnable\(\(\) -> \{\n                    ArrayList<Long> dialogIds = getMessagesStorage\(\)\.markMessagesAsDeleted\(key, arrayList, false, true, 0, 0\);\n                    getMessagesStorage\(\)\.updateDialogsWithDeletedMessages\(key, -key, arrayList, dialogIds\);\n                \}\);\n            \}\n        \}\n)',
+        '        if (deletedMessages != null) {\n'
+        '            for (int a = 0, size = deletedMessages.size(); a < size; a++) {\n'
+        '                long key = deletedMessages.keyAt(a);\n'
+        '                ArrayList<Integer> arrayList = deletedMessages.valueAt(a);\n'
+        '                if (RazConfig.getBool("keep_deleted_messages", true)) {\n'
+        '                    if (key != 0) {\n'
+        '                        for (int b = 0; b < arrayList.size(); b++) {\n'
+        '                            RazVault.markDeleted(key, arrayList.get(b));\n'
+        '                        }\n'
+        '                    }\n'
+        '                } else {\n'
+        '                    getMessagesStorage().getStorageQueue().postRunnable(() -> {\n'
+        '                        ArrayList<Long> dialogIds = getMessagesStorage().markMessagesAsDeleted(key, arrayList, false, true, 0, 0);\n'
+        '                        getMessagesStorage().updateDialogsWithDeletedMessages(key, -key, arrayList, dialogIds);\n'
+        '                    });\n'
+        '                }\n'
+        '            }\n'
+        '        }\n',
+        messages_controller,
+        "MessagesController keep deleted storage",
     )
     messages_controller_path.write_text(messages_controller, encoding="utf-8")
 
