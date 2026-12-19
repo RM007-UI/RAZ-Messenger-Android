@@ -1189,6 +1189,50 @@ public final class RazConfig {
         return size + " B";
     }
 
+    public static String getString(String key, String defaultValue) {
+        try {
+            return prefs().getString(key, defaultValue);
+        } catch (Throwable error) {
+            return defaultValue;
+        }
+    }
+
+    public static void setString(String key, String value) {
+        prefs().edit().putString(key, value == null ? "" : value).apply();
+    }
+
+    public static String getCalendarType() {
+        return getString("calendar_type", "jalali");
+    }
+
+    public static String todayHijri() {
+        try {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            int gy = cal.get(java.util.Calendar.YEAR);
+            int gm = cal.get(java.util.Calendar.MONTH) + 1;
+            int gd = cal.get(java.util.Calendar.DAY_OF_MONTH);
+            int jd = gregorianToJdn(gy, gm, gd);
+            int l = jd - 1948440 + 10632;
+            int n = (l - 1) / 10631;
+            l = l - 10631 * n + 354;
+            int j = ((10985 - l) / 5316) * ((50 * l) / 17719) + (l / 5670) * ((43 * l) / 15238);
+            l = l - ((30 - j) / 15) * ((17719 * j) / 50) - (j / 16) * ((15238 * j) / 43) + 29;
+            int month = (24 * l) / 709;
+            int day = l - (709 * month) / 24;
+            int year = 30 * n + j - 30;
+            return year + "/" + month + "/" + day;
+        } catch (Throwable error) {
+            return "";
+        }
+    }
+
+    private static int gregorianToJdn(int y, int m, int d) {
+        int a = (14 - m) / 12;
+        int yy = y + 4800 - a;
+        int mm = m + 12 * a - 3;
+        return d + (153 * mm + 2) / 5 + 365 * yy + yy / 4 - yy / 100 + yy / 400 - 32045;
+    }
+
     public static String todayJalali() {
         try {
             java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -1219,6 +1263,40 @@ public final class RazConfig {
         } catch (Throwable error) {
             return "";
         }
+    }
+
+    public static String todayCalendar() {
+        String type = getCalendarType();
+        if ("gregorian".equals(type)) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            return cal.get(java.util.Calendar.YEAR) + "/" + (cal.get(java.util.Calendar.MONTH) + 1) + "/" + cal.get(java.util.Calendar.DAY_OF_MONTH);
+        }
+        if ("hijri".equals(type)) {
+            return todayHijri() + " AH";
+        }
+        return todayJalali() + " SH";
+    }
+
+    public static String nextCalendarType() {
+        String type = getCalendarType();
+        if ("jalali".equals(type)) {
+            setString("calendar_type", "hijri");
+            return "Hijri";
+        }
+        if ("hijri".equals(type)) {
+            setString("calendar_type", "gregorian");
+            return "Gregorian";
+        }
+        setString("calendar_type", "jalali");
+        return "Jalali";
+    }
+
+    public static String getTranslatorProvider() {
+        return getString("translator_provider", "google");
+    }
+
+    public static String getTranslatorKey(String provider) {
+        return getString("translator_key_" + provider, "");
     }
 
     public static String exportJson() {
@@ -1725,13 +1803,140 @@ public class RazSettingsActivity extends BaseFragment {
     (messenger_dir / "RazTranslator.java").write_text('''package org.telegram.messenger;
 
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 
 public final class RazTranslator {
     private RazTranslator() {
+    }
+
+    private static String readAll(InputStream stream) throws Exception {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+        StringBuilder builder = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            builder.append(line);
+        }
+        reader.close();
+        return builder.toString();
+    }
+
+    private static String encode(String value) throws Exception {
+        return URLEncoder.encode(value == null ? "" : value, "UTF-8");
+    }
+
+    private static String get(String url, String headerName, String headerValue) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(20000);
+        if (headerName != null) {
+            connection.setRequestProperty(headerName, headerValue);
+        }
+        if (connection.getResponseCode() >= 400) {
+            throw new IllegalStateException("HTTP " + connection.getResponseCode());
+        }
+        String result = readAll(connection.getInputStream());
+        connection.disconnect();
+        return result;
+    }
+
+    private static String post(String url, String body, String contentType, String... headers) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty("Content-Type", contentType);
+        for (int i = 0; i + 1 < headers.length; i += 2) {
+            if (headers[i + 1] != null && !headers[i + 1].isEmpty()) {
+                connection.setRequestProperty(headers[i], headers[i + 1]);
+            }
+        }
+        OutputStream output = connection.getOutputStream();
+        output.write(body.getBytes("UTF-8"));
+        output.close();
+        if (connection.getResponseCode() >= 400) {
+            throw new IllegalStateException("HTTP " + connection.getResponseCode());
+        }
+        String result = readAll(connection.getInputStream());
+        connection.disconnect();
+        return result;
+    }
+
+    private static String google(String text, String source, String target) throws Exception {
+        String url = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=" + encode(source)
+                + "&tl=" + encode(target) + "&q=" + encode(text);
+        org.json.JSONArray root = new org.json.JSONArray(get(url, null, null));
+        org.json.JSONArray sentences = root.getJSONArray(0);
+        StringBuilder translated = new StringBuilder();
+        for (int i = 0; i < sentences.length(); i++) {
+            org.json.JSONArray part = sentences.getJSONArray(i);
+            if (part.length() > 0 && !part.isNull(0)) {
+                translated.append(part.getString(0));
+            }
+        }
+        return translated.toString();
+    }
+
+    private static String bing(String text, String source, String target, String key) throws Exception {
+        String region = RazConfig.getTranslatorKey("bing_region");
+        String url = "https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=" + encode(target);
+        if (source != null && !"auto".equals(source)) {
+            url += "&from=" + encode(source);
+        }
+        org.json.JSONArray body = new org.json.JSONArray();
+        org.json.JSONObject item = new org.json.JSONObject();
+        item.put("Text", text);
+        body.put(item);
+        String raw = post(url, body.toString(), "application/json",
+                "Ocp-Apim-Subscription-Key", key, "Ocp-Apim-Subscription-Region", region);
+        return new org.json.JSONArray(raw).getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text");
+    }
+
+    private static String yandex(String text, String source, String target, String key) throws Exception {
+        String lang = ("auto".equals(source) ? "" : encode(source) + "-") + encode(target);
+        String url = "https://translate.yandex.net/api/v1.5/tr.json/translate?key=" + encode(key)
+                + "&lang=" + lang + "&format=plain&text=" + encode(text);
+        org.json.JSONArray array = new org.json.JSONObject(get(url, null, null)).getJSONArray("text");
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < array.length(); i++) {
+            builder.append(array.optString(i));
+        }
+        return builder.toString();
+    }
+
+    private static String deepl(String text, String source, String target, String key) throws Exception {
+        String endpoint = key.endsWith(":fx") ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate";
+        String body = "text=" + encode(text) + "&target_lang=" + encode(target.toUpperCase());
+        if (source != null && !"auto".equals(source)) {
+            body += "&source_lang=" + encode(source.toUpperCase());
+        }
+        String raw = post(endpoint, body, "application/x-www-form-urlencoded", "Authorization", "DeepL-Auth-Key " + key);
+        return new org.json.JSONObject(raw).getJSONArray("translations").getJSONObject(0).getString("text");
+    }
+
+    private static String openai(String text, String source, String target, String key) throws Exception {
+        String model = RazConfig.getString("openai_model", "gpt-4o-mini");
+        org.json.JSONObject body = new org.json.JSONObject();
+        body.put("model", model);
+        body.put("temperature", 0);
+        org.json.JSONArray messages = new org.json.JSONArray();
+        org.json.JSONObject system = new org.json.JSONObject();
+        system.put("role", "system");
+        system.put("content", "Translate the user text to " + target + " (" + (source == null || "auto".equals(source) ? "auto-detect source language" : source) + "). Return only the translation.");
+        messages.put(system);
+        org.json.JSONObject user = new org.json.JSONObject();
+        user.put("role", "user");
+        user.put("content", text);
+        messages.put(user);
+        body.put("messages", messages);
+        String raw = post("https://api.openai.com/v1/chat/completions", body.toString(), "application/json",
+                "Authorization", "Bearer " + key);
+        return new org.json.JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();
     }
 
     public static void translate(String text, String fromLang, String toLang, Utilities.Callback2<String, Boolean> done) {
@@ -1742,36 +1947,32 @@ public final class RazTranslator {
             done.run(text == null ? "" : text, false);
             return;
         }
-        final String source = fromLang == null || fromLang.isEmpty() || "auto".equals(fromLang) ? "auto" : fromLang;
+        final String source = fromLang == null || fromLang.isEmpty() ? "auto" : fromLang;
         final String target = toLang == null || toLang.isEmpty() ? "en" : toLang;
+        final String provider = RazConfig.getTranslatorProvider();
         new Thread(() -> {
             String result = null;
             try {
-                String url = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=" + URLEncoder.encode(source, "UTF-8")
-                        + "&tl=" + URLEncoder.encode(target, "UTF-8") + "&q=" + URLEncoder.encode(text, "UTF-8");
-                HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(20000);
-                BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), "UTF-8"));
-                StringBuilder builder = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    builder.append(line);
+                String key = RazConfig.getTranslatorKey(provider);
+                if ("bing".equals(provider) && !key.isEmpty()) {
+                    result = bing(text, source, target, key);
+                } else if ("yandex".equals(provider) && !key.isEmpty()) {
+                    result = yandex(text, source, target, key);
+                } else if ("deepl".equals(provider) && !key.isEmpty()) {
+                    result = deepl(text, source, target, key);
+                } else if ("openai".equals(provider) && !key.isEmpty()) {
+                    result = openai(text, source, target, key);
                 }
-                reader.close();
-                connection.disconnect();
-                org.json.JSONArray root = new org.json.JSONArray(builder.toString());
-                org.json.JSONArray sentences = root.getJSONArray(0);
-                StringBuilder translated = new StringBuilder();
-                for (int i = 0; i < sentences.length(); i++) {
-                    org.json.JSONArray part = sentences.getJSONArray(i);
-                    if (part.length() > 0 && !part.isNull(0)) {
-                        translated.append(part.getString(0));
-                    }
+                if (result == null || result.isEmpty()) {
+                    result = google(text, source, target);
                 }
-                result = translated.toString();
             } catch (Throwable error) {
                 FileLog.e("RAZ online translator failed", error);
+                try {
+                    result = google(text, source, target);
+                } catch (Throwable fallbackError) {
+                    FileLog.e("RAZ Google fallback failed", fallbackError);
+                }
             }
             final String finalResult = result;
             AndroidUtilities.runOnUIThread(() -> done.run(finalResult, false));
@@ -1786,10 +1987,17 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 public final class RazVault {
-    private static final int MAX_ENTRIES = 300;
+    private static final int MAX_ENTRIES = 2000;
 
     private RazVault() {
     }
@@ -1813,14 +2021,17 @@ public final class RazVault {
         }
     }
 
-    private static void add(String type, long dialogId, long messageId, String text) {
+    private static void add(String type, long dialogId, long messageId, String oldText, String newText) {
         try {
             JSONArray array = read();
             JSONObject item = new JSONObject();
             item.put("type", type);
             item.put("dialog", dialogId);
             item.put("message", messageId);
-            item.put("text", text == null ? "" : text);
+            item.put("text", oldText == null ? "" : oldText);
+            if (newText != null && !newText.isEmpty()) {
+                item.put("new_text", newText);
+            }
             item.put("time", System.currentTimeMillis());
             JSONArray next = new JSONArray();
             next.put(item);
@@ -1838,8 +2049,36 @@ public final class RazVault {
         }
         for (Integer id : ids) {
             if (id != null) {
-                add("deleted", dialogId, id, "");
+                add("deleted", dialogId, id, "", "");
             }
+        }
+    }
+
+    public static void recordDelete(int account, long dialogId, List<Integer> ids, MessagesController controller) {
+        if (ids == null || !RazConfig.getBool("deleted_vault", true)) {
+            return;
+        }
+        for (Integer id : ids) {
+            if (id == null) {
+                continue;
+            }
+            String text = "";
+            try {
+                TLRPC.Message message = controller.getMessagesStorage().getMessage(dialogId, id);
+                if (message != null) {
+                    text = message.message == null ? "" : message.message;
+                    if ((text.isEmpty()) && message.media != null) {
+                        if (message.media.document != null) {
+                            text = "[media " + message.media.document.mime_type + " " + message.media.document.size + " bytes]";
+                        } else if (message.media.photo != null) {
+                            text = "[photo]";
+                        }
+                    }
+                }
+            } catch (Throwable error) {
+                FileLog.e("RAZ vault read delete message", error);
+            }
+            add("deleted", dialogId, id, text, "");
         }
     }
 
@@ -1847,30 +2086,66 @@ public final class RazVault {
         if (!RazConfig.getBool("deleted_vault", true)) {
             return;
         }
-        add("edited", dialogId, messageId, text);
+        add("edited", dialogId, messageId, text, "");
+    }
+
+    public static void recordEdit(int account, long dialogId, int messageId, String oldText, String newText) {
+        if (!RazConfig.getBool("deleted_vault", true)) {
+            return;
+        }
+        add("edited", dialogId, messageId, oldText, newText);
+    }
+
+    private static String formatTime(long time) {
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(time));
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     public static String listText() {
+        return searchText("");
+    }
+
+    public static String searchText(String query) {
         JSONArray array = read();
         if (array.length() == 0) {
             return "No deleted or edited messages saved yet.";
         }
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         StringBuilder builder = new StringBuilder();
+        int shown = 0;
         for (int i = 0; i < array.length(); i++) {
             try {
                 JSONObject item = array.getJSONObject(i);
-                builder.append("[").append(item.optString("type", "?")).append("] dialog ")
-                        .append(item.optLong("dialog")).append(" message #")
-                        .append(item.optLong("message")).append("\\n");
                 String text = item.optString("text", "");
-                if (!text.isEmpty()) {
-                    builder.append(text).append("\\n");
+                String newText = item.optString("new_text", "");
+                String block = "[" + item.optString("type", "?") + "] " + formatTime(item.optLong("time"))
+                        + " | dialog " + item.optLong("dialog") + " | message #" + item.optLong("message") + "\\n"
+                        + (text.isEmpty() ? "" : "Old: " + text + "\\n")
+                        + (newText.isEmpty() ? "" : "New: " + newText + "\\n") + "\\n";
+                if (needle.isEmpty() || block.toLowerCase(Locale.ROOT).contains(needle)) {
+                    builder.append(block);
+                    shown++;
                 }
-                builder.append("\\n");
             } catch (Throwable ignored) {
             }
         }
-        return builder.toString();
+        return shown == 0 ? "No vault entries match the search." : builder.toString();
+    }
+
+    public static File exportZip(Context context) throws Exception {
+        File file = new File(context.getCacheDir(), "raz_vault_backup.zip");
+        ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file));
+        zip.putNextEntry(new ZipEntry("vault.json"));
+        zip.write(prefs().getString("entries", "[]").getBytes("UTF-8"));
+        zip.closeEntry();
+        zip.putNextEntry(new ZipEntry("settings.json"));
+        zip.write(RazConfig.exportJson().getBytes("UTF-8"));
+        zip.closeEntry();
+        zip.close();
+        return file;
     }
 
     public static void clear() {
@@ -1881,13 +2156,24 @@ public final class RazVault {
 
     (ui_dir / "RazVaultActivity.java").write_text('''package org.telegram.ui;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.Color;
+import android.content.Intent;
+import android.net.Uri;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
@@ -1895,6 +2181,9 @@ import org.telegram.messenger.RazVault;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+
+import java.io.File;
 
 public class RazVaultActivity extends BaseFragment {
 
@@ -1912,15 +2201,79 @@ public class RazVaultActivity extends BaseFragment {
             }
         });
 
+        LinearLayout root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        int padding = AndroidUtilities.dp(16);
+        root.setPadding(padding, padding, padding, padding);
+
+        EditText search = new EditText(context);
+        search.setHint("Search vault");
+        root.addView(search, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
         ScrollView scrollView = new ScrollView(context);
-        scrollView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         TextView text = new TextView(context);
         text.setText(RazVault.listText());
         text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         text.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        text.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16), AndroidUtilities.dp(16));
+        text.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12));
         scrollView.addView(text, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        fragmentView = scrollView;
+        root.addView(scrollView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                text.setText(RazVault.searchText(s == null ? "" : s.toString()));
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+
+        Button copy = new Button(context);
+        copy.setText("Copy vault");
+        copy.setOnClickListener(v -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("RAZ Vault", text.getText().toString()));
+                Toast.makeText(context, "Vault copied", Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) {
+            }
+        });
+        root.addView(copy);
+
+        Button export = new Button(context);
+        export.setText("Export ZIP backup (vault + settings)");
+        export.setOnClickListener(v -> {
+            try {
+                File file = RazVault.exportZip(context);
+                Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".provider", file);
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("application/zip");
+                intent.putExtra(Intent.EXTRA_STREAM, uri);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (getParentActivity() != null) getParentActivity().startActivity(Intent.createChooser(intent, "Export RAZ backup"));
+            } catch (Throwable error) {
+                Toast.makeText(context, "Export failed: " + error.getMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+        root.addView(export);
+
+        Button clear = new Button(context);
+        clear.setText("Clear vault");
+        clear.setOnClickListener(v -> {
+            RazVault.clear();
+            text.setText(RazVault.listText());
+            Toast.makeText(context, "Vault cleared", Toast.LENGTH_SHORT).show();
+        });
+        root.addView(clear);
+
+        fragmentView = root;
         return fragmentView;
     }
 }
@@ -1936,8 +2289,11 @@ import org.telegram.utils.proxy.ProxySettings;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.util.HashSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -1945,9 +2301,20 @@ public final class RazProxyScraper {
     private RazProxyScraper() {
     }
 
+    private static boolean isAlive(String server, int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(server, port), 2500);
+            return true;
+        } catch (Throwable error) {
+            return false;
+        }
+    }
+
     public static void scrape(Context context) {
         new Thread(() -> {
             int added = 0;
+            int dead = 0;
+            int duplicates = 0;
             try {
                 HttpURLConnection connection = (HttpURLConnection) new URL("https://t.me/s/ProxyMTProto").openConnection();
                 connection.setConnectTimeout(15000);
@@ -1957,12 +2324,13 @@ public final class RazProxyScraper {
                 StringBuilder html = new StringBuilder();
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    html.append(line).append('\\n');
+                    html.append(line).append('\n');
                 }
                 reader.close();
                 connection.disconnect();
-                Pattern pattern = Pattern.compile("tg://proxy\\\\?server=([^&<> ]+)&port=(\\\\d+)&secret=([^&<> ]+)");
+                Pattern pattern = Pattern.compile("tg://proxy\\?server=([^&<> ]+)&port=(\\d+)&secret=([^&<> ]+)");
                 Matcher matcher = pattern.matcher(html.toString());
+                HashSet<String> seen = new HashSet<>();
                 while (matcher.find()) {
                     try {
                         String server = URLDecoder.decode(matcher.group(1), "UTF-8");
@@ -1970,6 +2338,15 @@ public final class RazProxyScraper {
                         String secret = URLDecoder.decode(matcher.group(3), "UTF-8");
                         if (secret.endsWith("\\"")) secret = secret.substring(0, secret.length() - 1);
                         if (server.endsWith("\\"")) server = server.substring(0, server.length() - 1);
+                        String key = server + ":" + port + ":" + secret;
+                        if (!seen.add(key)) {
+                            duplicates++;
+                            continue;
+                        }
+                        if (!isAlive(server, port)) {
+                            dead++;
+                            continue;
+                        }
                         ProxySettings settings = ProxySettings.builder()
                                 .setAddress(server)
                                 .setPort(port)
@@ -1987,7 +2364,11 @@ public final class RazProxyScraper {
                 FileLog.e("RAZ proxy scraper failed", error);
             }
             final int total = added;
-            AndroidUtilities.runOnUIThread(() -> Toast.makeText(context, "Added " + total + " MTProto proxies", Toast.LENGTH_SHORT).show());
+            final int skippedDead = dead;
+            final int skippedDuplicate = duplicates;
+            AndroidUtilities.runOnUIThread(() -> Toast.makeText(context,
+                    "Added " + total + " live proxies (dead " + skippedDead + ", duplicate " + skippedDuplicate + ")",
+                    Toast.LENGTH_LONG).show());
         }).start();
     }
 }
@@ -2028,6 +2409,30 @@ public final class RazProxyScraper {
         '        proxy.setText("Fetch MTProto proxies from @ProxyMTProto");\n'
         '        proxy.setOnClickListener(v -> org.telegram.messenger.RazProxyScraper.scrape(context));\n'
         '        list.addView(proxy);\n'
+        '        Button calendar = new Button(context);\n'
+        '        calendar.setText("Calendar: " + RazConfig.getCalendarType() + " (tap to switch)");\n'
+        '        calendar.setOnClickListener(v -> { String next = RazConfig.nextCalendarType(); calendar.setText("Calendar: " + next + " (tap to switch)"); Toast.makeText(context, "Calendar: " + next, Toast.LENGTH_SHORT).show(); });\n'
+        '        list.addView(calendar);\n'
+        '        Button translator = new Button(context);\n'
+        '        translator.setText("Translation provider: " + RazConfig.getTranslatorProvider() + " (tap to configure)");\n'
+        '        translator.setOnClickListener(v -> {\n'
+        '            LinearLayout box = new LinearLayout(context);\n'
+        '            box.setOrientation(LinearLayout.VERTICAL);\n'
+        '            int pad = AndroidUtilities.dp(16);\n'
+        '            box.setPadding(pad, pad, pad, pad);\n'
+        '            EditText providerInput = new EditText(context);\n'
+        '            providerInput.setHint("Provider: google, bing, yandex, deepl, openai");\n'
+        '            providerInput.setText(RazConfig.getTranslatorProvider());\n'
+        '            box.addView(providerInput);\n'
+        '            EditText keyInput = new EditText(context);\n'
+        '            keyInput.setHint("API key for selected provider (empty for Google)");\n'
+        '            keyInput.setText(RazConfig.getTranslatorKey(RazConfig.getTranslatorProvider()));\n'
+        '            box.addView(keyInput);\n'
+        '            new android.app.AlertDialog.Builder(context).setTitle("Translator provider").setView(box)\n'
+        '                .setPositiveButton("Save", (d, w) -> { String p = providerInput.getText().toString().trim().toLowerCase(java.util.Locale.ROOT); if (p.isEmpty()) p = "google"; RazConfig.setString("translator_provider", p); RazConfig.setString("translator_key_" + p, keyInput.getText().toString().trim()); RazConfig.setBool("translator_online", true); translator.setText("Translation provider: " + p + " (tap to configure)"); Toast.makeText(context, "Translator saved", Toast.LENGTH_SHORT).show(); })\n'
+        '                .setNegativeButton("Cancel", null).show();\n'
+        '        });\n'
+        '        list.addView(translator);\n'
         '        fragmentView = scrollView;\n'
         '        return fragmentView;\n'
         '    }\n'
@@ -2164,7 +2569,7 @@ public final class RazProxyScraper {
         '            sb.append(" \u2022 DC").append(getConnectionsManager().getCurrentDatacenterId());\n'
         '        }\n'
         '        if (org.telegram.messenger.RazConfig.getBool("custom_calendar", true)) {\n'
-        '            sb.append(" \u2022 ").append(org.telegram.messenger.RazConfig.todayJalali());\n'
+        '            sb.append(" \u2022 ").append(org.telegram.messenger.RazConfig.todayCalendar());\n'
         '        }\n'
         r'\1',
         settings_source,
@@ -2227,10 +2632,26 @@ public final class RazProxyScraper {
     messages_controller = one(
         r'(                if \(!fromGetDifference\) \{\n                    for \(int a = 0, count = message\.entities\.size\(\); a < count; a\+\+\) \{)',
         '                if (!fromGetDifference) {\n'
-        '                    RazVault.recordEdit(currentAccount, MessageObject.getDialogId(message), message.id, message.message);\n'
+        '                    TLRPC.Message razOld = getMessagesStorage().getMessage(message.dialog_id, message.id);\n'
+        '                    RazVault.recordEdit(currentAccount, message.dialog_id, message.id, razOld != null && razOld.message != null ? razOld.message : "", message.message);\n'
         '                    for (int a = 0, count = message.entities.size(); a < count; a++) {',
         messages_controller,
         "MessagesController vault edit",
+    )
+    messages_controller = one(
+        r'(        final boolean scheduled = mode == ChatActivity\.MODE_SCHEDULED;\n        final boolean quickReplies)',
+        '        if (dialogId != 0 && messages != null && !cacheOnly && RazConfig.getBool("deleted_vault", true)) {\n'
+        '            RazVault.recordDelete(currentAccount, dialogId, messages, this);\n'
+        '        }\n'
+        r'\1',
+        messages_controller,
+        "MessagesController vault delete local text",
+    )
+    messages_controller = one(
+        r'(        maxPinnedDialogsCountDefault = mainPreferences\.getInt\("maxPinnedDialogsCountDefault", 5\);\n        maxPinnedDialogsCountPremium = mainPreferences\.getInt\("maxPinnedDialogsCountPremium", 5\);\n        maxPinnedDialogsCountDefault = mainPreferences\.getInt\("maxPinnedDialogsCountDefault", 5\);\n        maxPinnedDialogsCountPremium = mainPreferences\.getInt\("maxPinnedDialogsCountPremium", 5\);\n)',
+        r'\1        if (RazConfig.getBool("local_unlimited_pins", true)) {\n            maxPinnedDialogsCountDefault = 1000;\n            maxPinnedDialogsCountPremium = 1000;\n        }\n',
+        messages_controller,
+        "MessagesController unlimited pinned count",
     )
     messages_controller_path.write_text(messages_controller, encoding="utf-8")
 
