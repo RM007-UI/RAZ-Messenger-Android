@@ -1921,6 +1921,12 @@ public class RazVaultActivity extends BaseFragment {
         "MessageObject.isSecretMedia",
     )
     message_object = one(
+        r'(    public boolean isSecret\(\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) {\n            return false;\n        }\n',
+        message_object,
+        "MessageObject.isSecret",
+    )
+    message_object = one(
         r'(    public static boolean isSecretPhotoOrVideo\(TLRPC\.Message message\) \{\n)',
         r'\1        if (org.telegram.messenger.RazConfig.getBool("save_secret_media", true)) {\n            return false;\n        }\n',
         message_object,
@@ -2074,13 +2080,47 @@ public class RazVaultActivity extends BaseFragment {
         messages_controller,
         "MessagesController vault edit",
     )
-    messages_controller = one(
-        r'(        if \(\(messages == null \|\| messages\.isEmpty\(\)\) && taskId == 0\) \{\n            return;\n        \}\n)',
-        r'\1        if (RazConfig.getBool("prevent_media_deletion", false) && !cacheOnly) {\n            return;\n        }\n',
-        messages_controller,
-        "MessagesController prevent media deletion",
-    )
     messages_controller_path.write_text(messages_controller, encoding="utf-8")
+
+    # Complete secret media flow: clear TTL when opening and protect secret
+    # media from auto-delete / close-delete when the matching toggle is on.
+    chat = chat_path.read_text(encoding="utf-8")
+    chat = one(
+        r'(        public void didPressImage\(ChatMessageCell cell, float x, float y, boolean fullPreview\) \{\n            MessageObject message = cell\.getMessageObject\(\);\n)',
+        r'\1            if (org.telegram.messenger.RazConfig.getBool("save_secret_media", true) && message != null && message.messageOwner != null) {\n'
+        '                message.messageOwner.ttl = 0;\n'
+        '                message.messageOwner.destroyTime = 0;\n'
+        '                if (message.messageOwner.media != null) {\n'
+        '                    message.messageOwner.media.ttl_seconds = 0;\n'
+        '                }\n'
+        '                PhotoViewer.getInstance().setParentActivity(getParentActivity());\n'
+        '            }\n',
+        chat,
+        "ChatActivity secret media reveal",
+    )
+    chat = one(
+        r'(    private Runnable sendSecretMessageRead\(MessageObject messageObject, boolean readNow\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("prevent_media_deletion", false)) {\n            return null;\n        }\n',
+        chat,
+        "ChatActivity prevent secret read delete",
+    )
+    chat = one(
+        r'(    private Runnable sendSecretMediaDelete\(MessageObject messageObject\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("prevent_media_deletion", false)) {\n            return null;\n        }\n',
+        chat,
+        "ChatActivity prevent secret media delete",
+    )
+    chat_path.write_text(chat, encoding="utf-8")
+
+    secret_viewer_path = ui_dir / "SecretMediaViewer.java"
+    secret_viewer = secret_viewer_path.read_text(encoding="utf-8")
+    secret_viewer = one(
+        r'(    public boolean closePhoto\(boolean animated, boolean byDelete\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("prevent_media_deletion", false)) {\n            this.onClose = null;\n        }\n',
+        secret_viewer,
+        "SecretMediaViewer.closePhoto",
+    )
+    secret_viewer_path.write_text(secret_viewer, encoding="utf-8")
 
     icon_src = ROOT / "assets/icons/raz_launcher.xml"
     icon_dst = upstream / "TMessagesProj/src/main/res/drawable/raz_launcher.xml"
