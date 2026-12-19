@@ -47,9 +47,11 @@ Encode the keystore as a **single line** before pasting it into the `RAZ_RELEASE
 
 Do not commit the keystore or any passwords/Base64 private-key content into the repository, and do not paste them into chat. Keep the original `.jks` file as an offline backup; **all future updates must use the exact same release key** or Android will reject the update over an already-installed release.
 
-When all six secrets are present and valid, the workflow builds the non-debug `AfatRelease` variant, verifies its signature and both `armeabi-v7a`/32-bit and `arm64-v8a`/64-bit native libraries, then publishes a publicly downloadable GitHub prerelease. Each APK receives a unique version string and filename to avoid reinstalling an old build accidentally. GitHub Actions retains the run artifact for 90 days as a backup; the Release is the durable download location.
+When all six secrets are present and valid, the workflow builds the non-debug `AfatRelease` variant, verifies its signature, both `armeabi-v7a` (32-bit) and `arm64-v8a` (64-bit) native libraries, the `com.rm007.raz` package name and the `RAZ` app name, then publishes a stable GitHub release with the signed APK and source overlay. Each APK receives a unique version string and filename to avoid reinstalling an old build accidentally. GitHub Actions retains the run artifact for 90 days as a backup; the Release is the durable download location.
 
-The current workflow deliberately **fails before building** when any required credential is missing. This prevents accidentally publishing a test APK using Telegram's public sample credentials or upstream's publicly available test signing key. Configure the secrets first, then run **Actions → Build RAZ public prerelease → Run workflow**, or push an intended release change to `main`.
+When any required secret is missing, the workflow does not publish a release. It builds a debug test APK with the same code and the `RAZ` app name, uploads it as an Actions artifact, and adds a warning that lists the missing secrets. The workflow never publishes a test APK. Configure the secrets first, then run **Actions → Build RAZ Android APK → Run workflow**, or push an intended release change to `main`.
+
+Both the debug test build and the stable release show the app name **RAZ** on the device. The debug test build uses the separate application ID `com.rm007.raz.beta`; the stable release uses `com.rm007.raz`.
 
 RAZ is an independent Android client based on Telegram's GPL-2.0-or-later source, not an official Telegram product. A public binary release must be accompanied by the corresponding modified source and required third-party notices. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
