@@ -5733,7 +5733,7 @@ public class RazLockActivity extends BaseFragment {
         '        final android.widget.FrameLayout.LayoutParams razAiFabLp = LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 16, 72);\n'
         '        contentView.addView(razAiFab, razAiFabLp);\n'
         '        razAiFab.setOnClickListener(v -> razOpenAiAssistant());\n'
-        '        chatActivityEnterView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {\n'
+        '        chatActivityEnterView.addOnLayoutChangeListener((razV, razL, razT, razR, razB, razOL, razOT, razOR, razOB) -> {\n'
         '            try {\n'
         '                razAiFab.setVisibility(chatActivityEnterView.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);\n'
         '                int[] enterLoc = new int[2];\n'
