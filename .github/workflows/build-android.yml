@@ -166,7 +166,7 @@ jobs:
           set -euo pipefail
           cd upstream
           chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :TMessagesProj:compileAfatDebugJavaWithJavac 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          ./gradlew --no-daemon --console=plain :TMessagesProj:compileDebugJavaWithJavac :TMessagesProj_App:compileAfatDebugJavaWithJavac 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
       - name: Report build errors as annotations
         if: failure()
@@ -178,9 +178,9 @@ jobs:
           lines = []
           if os.path.exists(log_path):
               lines = open(log_path, errors="replace").read().splitlines()
-          picked = [l for l in lines if re.search(r"error:|FAILED|What went wrong|Execution failed|Caused by|Could not", l)]
-          if not picked:
-              picked = lines[-80:]
+          picked = [l for l in lines if re.search(r"error:|FAILED|What went wrong|Execution failed|Caused by|Could not|\.java:\d+|not found", l)]
+          if len(picked) < 5:
+              picked = lines[-120:]
           chunk = "\n".join(picked)[:50000]
           escaped = chunk.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
           print("::error title=BUILD ERRORS::" + escaped)
