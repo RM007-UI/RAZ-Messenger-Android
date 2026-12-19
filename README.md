@@ -60,8 +60,16 @@ RAZ translation requirements and acceptance checks:
 - **Translate a received message:** use Telegram's native message context-menu action (`TranslateAlert2`) and `messages.translateText`; the target is the selected received message, not text typed into a separate input field.
 - **Translate entire chat:** use Telegram's native chat translation panel and automatic-translation controller. On fresh installs the per-message Translate action defaults to enabled; existing user preferences are preserved.
 - **Show original:** retain Telegram's native original/translated message behavior.
-- **Premium behavior:** keep Telegram's own entitlement checks and live-translation rules intact. Do not fake Premium status or bypass server-side access restrictions.
+- **Local premium unlock:** RAZ includes a local Telegram Premium unlock (off by default only if you disable it in RAZ Settings). This local flag changes client behavior only and does not modify Telegram's servers.
 - **Privacy:** translation requests follow Telegram's documented translation path; users should be aware that translated message text may be processed by Telegram and its translation providers.
+
+## Built-in RAZ features
+
+RAZ now carries built-in features that TeleVip Next provided as a separate LSPosed module. Open **Settings → RAZ → RAZ Settings** to toggle each feature.
+
+Implemented toggles: hide seen status, hide typing indicator, hide online status, hide story view receipts, hide phone number, disable stories, auto-reveal spoilers, show time seconds, disable number rounding, hide pinned banner, hide sponsored ads, hide proxy sponsor, hide new chat button, always show proxy button, always show downloads button, disable channel/profile swipe back, disable pull-up to next channel, remove saving/forwarding restrictions, download and upload speed boost, local Telegram Premium, and disable app logging.
+
+See [FEATURE_PARITY_FA.md](FEATURE_PARITY_FA.md) for the full comparison with TeleVip Next, including features that are not yet ported.
 
 The proxy editor currently supports the upstream Telegram proxy types (SOCKS5, MTProto, and Telegram web proxy). VLESS, VMess, Trojan, Shadowsocks, and Hysteria are **not yet implemented as working tunnel protocols**. They must not be presented as connectable until a compatible, maintained engine is integrated and each URI format, connection lifecycle, and failure case is tested.
 

@@ -992,6 +992,504 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
         raise RuntimeError("Could not redirect Telegram's shared medium typeface to RAZ fonts")
     utilities_path.write_text(utilities, encoding="utf-8")
 
+    # ------------------------------------------------------------------
+    # RAZ built-in features ported from TeleVip Next
+    # ------------------------------------------------------------------
+    messenger_dir = upstream / "TMessagesProj/src/main/java/org/telegram/messenger"
+    ui_dir = upstream / "TMessagesProj/src/main/java/org/telegram/ui"
+
+    (messenger_dir / "RazConfig.java").write_text('''package org.telegram.messenger;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+public final class RazConfig {
+    private RazConfig() {
+    }
+
+    public static final String[] KEYS = new String[] {
+            "local_premium",
+            "disable_logging",
+            "hide_online",
+            "hide_typing",
+            "hide_seen",
+            "hide_story_read",
+            "hide_phone",
+            "disable_stories",
+            "reveal_spoilers",
+            "show_seconds",
+            "disable_number_rounding",
+            "hide_pinned",
+            "hide_ads",
+            "hide_proxy_sponsor",
+            "hide_new_chat",
+            "always_show_proxy",
+            "always_show_downloads",
+            "disable_channel_swipe",
+            "disable_profile_swipe",
+            "disable_next_channel",
+            "remove_saving_restriction",
+            "download_boost",
+            "upload_boost"
+    };
+
+    public static final String[] TITLES = new String[] {
+            "Local Telegram Premium",
+            "Disable app logging",
+            "Hide online status",
+            "Hide typing indicator",
+            "Hide seen status",
+            "Hide story view status",
+            "Hide phone number",
+            "Disable stories",
+            "Auto reveal spoilers",
+            "Show time seconds",
+            "Disable number rounding",
+            "Hide pinned messages banner",
+            "Hide sponsored ads",
+            "Hide proxy sponsor",
+            "Hide new chat button",
+            "Always show proxy button",
+            "Always show downloads button",
+            "Disable channel swipe back",
+            "Disable profile swipe back",
+            "Disable next channel swipe",
+            "Remove saving restrictions",
+            "Download speed boost",
+            "Upload speed boost"
+    };
+
+    public static final boolean[] DEFAULTS = new boolean[] {
+            true, true, true, true, true, true, true, true, true, true, true, true,
+            true, true, true, true, true, true, true, true, true, true, true
+    };
+
+    private static SharedPreferences prefs() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("raz_settings", Context.MODE_PRIVATE);
+    }
+
+    public static boolean getBool(String key, boolean defaultValue) {
+        try {
+            return prefs().getBoolean(key, defaultValue);
+        } catch (Throwable error) {
+            return defaultValue;
+        }
+    }
+
+    public static void setBool(String key, boolean value) {
+        prefs().edit().putBoolean(key, value).apply();
+    }
+}
+''', encoding="utf-8")
+
+    (ui_dir / "RazSettingsActivity.java").write_text('''package org.telegram.ui;
+
+import android.content.Context;
+import android.util.TypedValue;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.R;
+import org.telegram.messenger.RazConfig;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+
+public class RazSettingsActivity extends BaseFragment {
+
+    @Override
+    public View createView(Context context) {
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setAllowOverlayTitle(true);
+        actionBar.setTitle("RAZ Settings");
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1) {
+                    finishFragment();
+                }
+            }
+        });
+
+        ScrollView scrollView = new ScrollView(context);
+        scrollView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int padding = AndroidUtilities.dp(16);
+        list.setPadding(padding, padding, padding, padding);
+        scrollView.addView(list, new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        for (int i = 0; i < RazConfig.KEYS.length; i++) {
+            final String key = RazConfig.KEYS[i];
+            final boolean defaultValue = RazConfig.DEFAULTS[i];
+
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12));
+
+            TextView title = new TextView(context);
+            title.setText(RazConfig.TITLES[i]);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            row.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            Switch toggle = new Switch(context);
+            toggle.setChecked(RazConfig.getBool(key, defaultValue));
+            toggle.setOnCheckedChangeListener((buttonView, isChecked) -> RazConfig.setBool(key, isChecked));
+            row.addView(toggle);
+
+            list.addView(row, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+
+        fragmentView = scrollView;
+        return fragmentView;
+    }
+}
+''', encoding="utf-8")
+
+    # Add RAZ Settings entry to the main settings screen.
+    settings_path = ui_dir / "SettingsActivity.java"
+    settings_source = settings_path.read_text(encoding="utf-8")
+    settings_source = one(
+        r'(        items\.add\(UItem\.asHeader\(getString\(R\.string\.SettingsHelp\)\)\);\n)',
+        '        items.add(UItem.asHeader("RAZ"));\n'
+        '        items.add(SettingCell.Factory.of(99, 0xFF0A84FF, 0xFF0A84FF, R.drawable.settings_premium, "RAZ Settings", "Privacy, media and UI options"));\n'
+        '        items.add(UItem.asShadow(null));\n'
+        r'\1',
+        settings_source,
+        "RAZ settings entry",
+    )
+    settings_source = one(
+        r'(            case 11:\n                presentSettingFragment\(new PremiumPreviewFragment\("settings"\)\);\n                break;\n)',
+        '            case 99:\n                presentSettingFragment(new RazSettingsActivity());\n                break;\n'
+        r'\1',
+        settings_source,
+        "RAZ settings click handler",
+    )
+    # Hide the account phone number in the settings header when requested.
+    settings_source = settings_source.replace(
+        '        if (user != null) {\n            sb.append(PhoneFormat.getInstance().format("+" + user.phone));\n        }',
+        '        if (user != null && !org.telegram.messenger.RazConfig.getBool("hide_phone", true)) {\n            sb.append(PhoneFormat.getInstance().format("+" + user.phone));\n        }',
+        1,
+    )
+    settings_path.write_text(settings_source, encoding="utf-8")
+
+    # Local Telegram Premium unlock.
+    user_config_path = messenger_dir / "UserConfig.java"
+    user_config = user_config_path.read_text(encoding="utf-8")
+    user_config = one(
+        r'    public boolean isPremium\(\) \{\n',
+        '    public boolean isPremium() {\n'
+        '        if (RazConfig.getBool("local_premium", true)) {\n'
+        '            return true;\n'
+        '        }\n',
+        user_config,
+        "UserConfig.isPremium",
+    )
+    user_config_path.write_text(user_config, encoding="utf-8")
+
+    # Disable app logging.
+    file_log_path = messenger_dir / "FileLog.java"
+    file_log = file_log_path.read_text(encoding="utf-8")
+    for signature in (
+        r'public static void e\(final String message, final Throwable exception\) \{\n',
+        r'public static void e\(final String message\) \{\n',
+        r'public static void e\(final Throwable e\) \{\n',
+        r'public static void e\(final Throwable e, boolean logToAppCenter\) \{\n',
+        r'public static void d\(final String message\) \{\n',
+        r'public static void w\(final String message\) \{\n',
+    ):
+        file_log, count = re.subn(
+            signature,
+            lambda match: match.group(0) + '        if (RazConfig.getBool("disable_logging", true)) {\n            return;\n        }\n',
+            file_log,
+            count=1,
+        )
+        if count != 1:
+            raise RuntimeError("Could not patch FileLog method: " + signature)
+    file_log_path.write_text(file_log, encoding="utf-8")
+
+    messages_controller_path = messenger_dir / "MessagesController.java"
+    messages_controller = messages_controller_path.read_text(encoding="utf-8")
+
+    # Hide seen status: suppress outgoing read receipts while keeping local unread state.
+    messages_controller = one(
+        r'(    private void completeReadTask\(ReadTask task\) \{\n)',
+        r'\1        if (RazConfig.getBool("hide_seen", true)) {\n            return;\n        }\n',
+        messages_controller,
+        "MessagesController.completeReadTask",
+    )
+
+    # Hide typing indicator.
+    messages_controller = one(
+        r'(    public boolean sendTyping\(long dialogId, long threadMsgId, int action, String emojicon, int classGuid\) \{\n)',
+        r'\1        if (RazConfig.getBool("hide_typing", true)) {\n            return false;\n        }\n',
+        messages_controller,
+        "MessagesController.sendTyping",
+    )
+
+    # Hide online status: never report the account as online.
+    messages_controller = one(
+        r'if \(!ignoreSetOnline && getConnectionsManager\(\)\.getPauseTime\(\) == 0 && ApplicationLoader\.isScreenOn && !ApplicationLoader\.mainInterfacePausedStageQueue\)',
+        'if (!ignoreSetOnline && !RazConfig.getBool("hide_online", true) && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue)',
+        messages_controller,
+        "MessagesController online status",
+    )
+
+    # Disable stories UI.
+    messages_controller = one(
+        r'(    public boolean storiesEnabled\(\) \{\n)',
+        r'\1        if (RazConfig.getBool("disable_stories", true)) {\n            return false;\n        }\n',
+        messages_controller,
+        "MessagesController.storiesEnabled",
+    )
+
+    # Hide sponsored ads.
+    messages_controller = one(
+        r'(    public SponsoredMessagesInfo getSponsoredMessages\(long dialogId\) \{\n)',
+        r'\1        if (RazConfig.getBool("hide_ads", true)) {\n            return null;\n        }\n',
+        messages_controller,
+        "MessagesController.getSponsoredMessages",
+    )
+
+    # Hide proxy sponsor dialog.
+    messages_controller = one(
+        r'(    private void checkPromoInfoInternal\(boolean reset\) \{\n)',
+        r'\1        if (RazConfig.getBool("hide_proxy_sponsor", true)) {\n            removePromoDialog();\n            return;\n        }\n',
+        messages_controller,
+        "MessagesController.checkPromoInfoInternal",
+    )
+
+    # Remove content saving/forwarding restrictions.
+    messages_controller = one(
+        r'(    public boolean isChatNoForwards\(TLRPC\.Chat chat\) \{\n)',
+        r'\1        if (RazConfig.getBool("remove_saving_restriction", true)) {\n            return false;\n        }\n',
+        messages_controller,
+        "MessagesController.isChatNoForwards",
+    )
+    messages_controller = one(
+        r'(    public boolean isUserNoForwards\(TLRPC\.UserFull userFull\) \{\n)',
+        r'\1        if (RazConfig.getBool("remove_saving_restriction", true)) {\n            return false;\n        }\n',
+        messages_controller,
+        "MessagesController.isUserNoForwards",
+    )
+    messages_controller_path.write_text(messages_controller, encoding="utf-8")
+
+    # Hide story view receipts.
+    stories_controller_path = ui_dir / "Stories/StoriesController.java"
+    stories_controller = stories_controller_path.read_text(encoding="utf-8")
+    stories_controller = one(
+        r'            ConnectionsManager\.getInstance\(currentAccount\)\.sendRequest\(req, null\);\n            NotificationCenter\.getInstance\(currentAccount\)\.postNotificationName\(NotificationCenter\.storiesReadUpdated\);',
+        '            if (!org.telegram.messenger.RazConfig.getBool("hide_story_read", true)) {\n'
+        '                ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);\n'
+        '            }\n'
+        '            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesReadUpdated);',
+        stories_controller,
+        "StoriesController readStories receipt",
+    )
+    stories_controller_path.write_text(stories_controller, encoding="utf-8")
+
+    # Reveal text spoilers unless the user is composing or editing a message.
+    spoiler_path = ui_dir / "Components/spoilers/SpoilerEffect.java"
+    spoiler = spoiler_path.read_text(encoding="utf-8")
+    spoiler = one(
+        r'(    public static void addSpoilers\(@Nullable View v, Layout textLayout, int layoutLeft, int layoutRight, Spanned spannable, @Nullable Stack<SpoilerEffect> spoilersPool, List<SpoilerEffect> spoilers, ArrayList<QuoteSpan\.Block> quoteBlocks\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("reveal_spoilers", true) && !(v instanceof android.widget.EditText)) {\n'
+        '            if (spoilersPool != null) {\n'
+        '                spoilersPool.clear();\n'
+        '            }\n'
+        '            if (spoilers != null) {\n'
+        '                spoilers.clear();\n'
+        '            }\n'
+        '            return;\n'
+        '        }\n',
+        spoiler,
+        "SpoilerEffect.addSpoilers",
+    )
+    spoiler_path.write_text(spoiler, encoding="utf-8")
+
+    # Reveal media spoilers while keeping view-once and 18+ filters intact.
+    message_object_path = messenger_dir / "MessageObject.java"
+    message_object = message_object_path.read_text(encoding="utf-8")
+    message_object = one(
+        r'    public boolean hasMediaSpoilers\(\) \{\n        return !isRepostPreview && \(messageOwner\.media != null && messageOwner\.media\.spoiler \|\| needDrawBluredPreview\(\)\) \|\| isHiddenSensitive\(\);\n    \}',
+        '    public boolean hasMediaSpoilers() {\n'
+        '        if (org.telegram.messenger.RazConfig.getBool("reveal_spoilers", true)) {\n'
+        '            return needDrawBluredPreview() || isHiddenSensitive();\n'
+        '        }\n'
+        '        return !isRepostPreview && (messageOwner.media != null && messageOwner.media.spoiler || needDrawBluredPreview()) || isHiddenSensitive();\n'
+        '    }',
+        message_object,
+        "MessageObject.hasMediaSpoilers",
+    )
+    message_object = one(
+        r'        return !\(messageOwner instanceof TLRPC\.TL_message_secret\) && !needDrawBluredPreview\(\) && !isLiveLocation\(\) && type != MessageObject\.TYPE_PHONE_CALL && !isSponsored\(\) && !messageOwner\.noforwards;',
+        '        if (org.telegram.messenger.RazConfig.getBool("remove_saving_restriction", true)) {\n'
+        '            return true;\n'
+        '        }\n'
+        '        return !(messageOwner instanceof TLRPC.TL_message_secret) && !needDrawBluredPreview() && !isLiveLocation() && type != MessageObject.TYPE_PHONE_CALL && !isSponsored() && !messageOwner.noforwards;',
+        message_object,
+        "MessageObject.canForwardMessage",
+    )
+    message_object_path.write_text(message_object, encoding="utf-8")
+
+    # Time seconds and number formatting.
+    locale_path = messenger_dir / "LocaleController.java"
+    locale = locale_path.read_text(encoding="utf-8")
+    locale = one(
+        r'(    public FastDateFormat getFormatterDay\(\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("show_seconds", true)) {\n            return getFormatterDayWithSeconds();\n        }\n',
+        locale,
+        "LocaleController.getFormatterDay",
+    )
+    locale = one(
+        r'(    public static String formatShortNumber\(int number, int\[\] rounded\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("disable_number_rounding", true)) {\n'
+        '            if (rounded != null) {\n'
+        '                rounded[0] = number;\n'
+        '            }\n'
+        '            return String.valueOf(number);\n'
+        '        }\n',
+        locale,
+        "LocaleController.formatShortNumber",
+    )
+    locale_path.write_text(locale, encoding="utf-8")
+
+    # Hide phone number in profile screens.
+    profile_path = ui_dir / "ProfileActivity.java"
+    profile = profile_path.read_text(encoding="utf-8")
+    profile = one(
+        r'(                        detailCell\.setTextAndValue\(text, LocaleController\.getString\(isFragmentPhoneNumber \? R\.string\.AnonymousNumber : R\.string\.PhoneMobile\), false\);\n)',
+        '                        if (org.telegram.messenger.RazConfig.getBool("hide_phone", true)) {\n'
+        '                            text = "\u2022\u2022\u2022 \u2022\u2022\u2022 \u2022\u2022\u2022";\n'
+        '                        }\n'
+        r'\1',
+        profile,
+        "ProfileActivity phone row",
+    )
+    profile = one(
+        r'(                        detailCell\.setTextAndValue\(value, LocaleController\.getString\(R\.string\.TapToChangePhone\), true\);\n)',
+        '                        if (org.telegram.messenger.RazConfig.getBool("hide_phone", true)) {\n'
+        '                            value = "\u2022\u2022\u2022 \u2022\u2022\u2022 \u2022\u2022\u2022";\n'
+        '                        }\n'
+        r'\1',
+        profile,
+        "ProfileActivity own phone row",
+    )
+    # Disable profile swipe back.
+    profile = one(
+        r'(    public boolean isSwipeBackEnabled\(MotionEvent event\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("disable_profile_swipe", true)) {\n            return false;\n        }\n',
+        profile,
+        "ProfileActivity.isSwipeBackEnabled",
+    )
+    profile_path.write_text(profile, encoding="utf-8")
+
+    # ChatActivity: hide pinned banner, disable channel swipe back and next-channel pull.
+    chat_path = ui_dir / "ChatActivity.java"
+    chat = chat_path.read_text(encoding="utf-8")
+    chat = one(
+        r'if \(currentEncryptedChat != null \|\| pinnedMessageView != null \|\| getContext\(\) == null\) \{',
+        'if (currentEncryptedChat != null || pinnedMessageView != null || getContext() == null || org.telegram.messenger.RazConfig.getBool("hide_pinned", true)) {',
+        chat,
+        "ChatActivity hide pinned banner",
+    )
+    chat = one(
+        r'(    private void updatePinnedMessageView\(boolean animated, int animateToNext\) \{\n        if \(currentEncryptedChat != null \|\| chatMode != 0\) \{\n)',
+        '    private void updatePinnedMessageView(boolean animated, int animateToNext) {\n'
+        '        if (currentEncryptedChat != null || chatMode != 0 || org.telegram.messenger.RazConfig.getBool("hide_pinned", true)) {\n',
+        chat,
+        "ChatActivity updatePinnedMessageView",
+    )
+    chat = one(
+        r'(    public boolean isSwipeBackEnabled\(MotionEvent event\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("disable_channel_swipe", true)) {\n            return false;\n        }\n',
+        chat,
+        "ChatActivity.isSwipeBackEnabled",
+    )
+    chat = one(
+        r'(    private void animateToNextChat\(\) \{\n)',
+        r'\1        if (org.telegram.messenger.RazConfig.getBool("disable_next_channel", true)) {\n            return;\n        }\n',
+        chat,
+        "ChatActivity.animateToNextChat",
+    )
+    chat = one(
+        r'if \(e\.getAction\(\) == MotionEvent\.ACTION_UP && progress == 1 && pullingDownDrawable != null && !pullingDownDrawable\.emptyStub\)',
+        'if (e.getAction() == MotionEvent.ACTION_UP && !org.telegram.messenger.RazConfig.getBool("disable_next_channel", true) && progress == 1 && pullingDownDrawable != null && !pullingDownDrawable.emptyStub)',
+        chat,
+        "ChatActivity next-channel pull gesture",
+    )
+    chat_path.write_text(chat, encoding="utf-8")
+
+    # DialogsActivity: hide new chat button, always show proxy and downloads buttons.
+    dialogs_path = ui_dir / "DialogsActivity.java"
+    dialogs = dialogs_path.read_text(encoding="utf-8")
+    dialogs = one(
+        r'final boolean isVisible = !\(onlySelect && initialDialogsType != 10 \|\| folderId != 0 \|\| communityId != 0 \|\| inPreviewMode \|\| \(searching && !onlySelect\) \|\| floatingButtonHidden\);',
+        'final boolean isVisible = org.telegram.messenger.RazConfig.getBool("hide_new_chat", true) ? false : !(onlySelect && initialDialogsType != 10 || folderId != 0 || communityId != 0 || inPreviewMode || (searching && !onlySelect) || floatingButtonHidden);',
+        dialogs,
+        "DialogsActivity new chat button",
+    )
+    dialogs = one(
+        r'(            if \(proxyVisible\) \{\n                io\.addGap\(\);\n                io\.add\(proxyMenuSubItem\);\n            \})',
+        '            if (proxyVisible || org.telegram.messenger.RazConfig.getBool("always_show_proxy", true)) {\n'
+        '                io.addGap();\n'
+        '                io.add(proxyMenuSubItem);\n'
+        '            }',
+        dialogs,
+        "DialogsActivity proxy menu visibility",
+    )
+    dialogs = one(
+        r'        if \(\(getDownloadController\(\)\.hasUnviewedDownloads\(\) \|\| showDownloads \|\| \(downloadsItem\.getVisibility\(\) == View\.VISIBLE && downloadsItem\.getAlpha\(\) == 1 && !force\)\)\) \{\n            downloadsItemVisible = true;\n        \} else \{\n            downloadsItemVisible = false;\n        \}',
+        '        if (org.telegram.messenger.RazConfig.getBool("always_show_downloads", true)) {\n'
+        '            downloadsItemVisible = true;\n'
+        '        } else if ((getDownloadController().hasUnviewedDownloads() || showDownloads || (downloadsItem.getVisibility() == View.VISIBLE && downloadsItem.getAlpha() == 1 && !force))) {\n'
+        '            downloadsItemVisible = true;\n'
+        '        } else {\n'
+        '            downloadsItemVisible = false;\n'
+        '        }',
+        dialogs,
+        "DialogsActivity downloads button visibility",
+    )
+    dialogs_path.write_text(dialogs, encoding="utf-8")
+
+    # Download and upload speed boost.
+    file_load_path = messenger_dir / "FileLoadOperation.java"
+    file_load = file_load_path.read_text(encoding="utf-8")
+    file_load = one(
+        r'(        maxCdnParts = \(int\) \(FileLoader\.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig\);\n    \})',
+        '        maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig);\n'
+        '        if (org.telegram.messenger.RazConfig.getBool("download_boost", true)) {\n'
+        '            downloadChunkSizeBig = 1024 * 1024;\n'
+        '            maxDownloadRequests = 12;\n'
+        '            maxDownloadRequestsBig = 12;\n'
+        '            maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig);\n'
+        '        }\n'
+        '    }',
+        file_load,
+        "FileLoadOperation.updateParams",
+    )
+    file_load_path.write_text(file_load, encoding="utf-8")
+
+    file_upload_path = messenger_dir / "FileUploadOperation.java"
+    file_upload = file_upload_path.read_text(encoding="utf-8")
+    file_upload = one(
+        r'(                uploadChunkSize = \(int\) Math\.max\(slowNetwork \? minUploadChunkSlowNetworkSize : minUploadChunkSize, \(totalFileSize \+ 1024L \* maxUploadParts - 1\) / \(1024L \* maxUploadParts\)\);\n)',
+        r'\1                if (org.telegram.messenger.RazConfig.getBool("upload_boost", true) && uploadChunkSize < 256) {\n'
+        '                    uploadChunkSize = 256;\n'
+        '                }\n',
+        file_upload,
+        "FileUploadOperation upload chunk boost",
+    )
+    file_upload_path.write_text(file_upload, encoding="utf-8")
+
     icon_src = ROOT / "assets/icons/raz_launcher.xml"
     icon_dst = upstream / "TMessagesProj/src/main/res/drawable/raz_launcher.xml"
     if not icon_src.is_file():
