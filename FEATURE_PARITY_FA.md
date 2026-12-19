@@ -1,50 +1,66 @@
 # مقایسهٔ قابلیت‌های TeleVip Next با RAZ
 
 این فهرست بر اساس README مخزن `doandat943/TeleVip-Next-LSPosed` نوشته شده است.
-تنظیمات قابلیت‌های اضافه‌شده در RAZ از مسیر **Settings → RAZ → RAZ Settings** در دسترس است.
-پیش‌فرض همهٔ کلیدها روشن است و می‌توانید هر قابلیت را جداگانه خاموش کنید.
+تنظیمات همهٔ قابلیت‌های اضافه‌شده در RAZ از مسیر **Settings → RAZ → RAZ Settings** در دسترس است.
+بیشتر کلیدها به‌صورت پیش‌فرض روشن‌اند. سه کلید `Prevent media deletion`، `Online translator provider` و `Upload/Download` قابل خاموش‌کردن هستند؛ `Prevent media deletion` و `Online translator provider` پیش‌فرض خاموش‌اند تا رفتار عادی برنامه تغییر نکند.
 
-## قابلیت‌هایی که به RAZ اضافه شدند
+## قابلیت‌های داخلی RAZ
 
+### حریم خصوصی و حالت روح
 - مخفی‌کردن وضعیت «دیده شد» (Hide Seen)
 - مخفی‌کردن نشانگر «در حال تایپ…» (Hide Typing)
 - مخفی‌کردن وضعیت آنلاین (Hide Online Status)
 - مخفی‌کردن وضعیت بازدید استوری (Hide Story View Status)
 - مخفی‌کردن شماره تلفن در پروفایل و تنظیمات (Hide Phone Number)
-- غیرفعال‌کردن استوری‌ها (Disable Stories)
+
+### پیام‌ها و چت‌ها
+- فیلتر پیام با کلیدواژه (Message Filter): در RAZ Settings کلیدواژه‌ها را با کاما وارد کنید؛ متن پیام‌های دارای کلیدواژه با `[filtered]` نمایش داده می‌شود.
+- نمایش شناسهٔ پیام کنار زمان (Show Message ID)
+- نمایش حجم فایل رسانه کنار زمان (Show Media File Size)
+- گاوصندوق سادهٔ پیام‌های حذف‌شده و ویرایش‌شده (RAZ Vault): شناسهٔ پیام‌های حذف‌شده و متن نسخه‌های ویرایش‌شده ذخیره می‌شود و از دکمهٔ `Open RAZ Vault` دیده می‌شود.
 - نمایش خودکار اسپویلرهای متنی و رسانه‌ای (Auto-Reveal Spoilers)
-- نمایش ثانیه در زمان‌ها (Show Time Seconds)
+- حذف محدودیت ذخیره و فوروارد محتوا (Remove Content Saving Restrictions)
+- منبع‌نویسی هنگام کپی متن پیام (Copy Attribution)
+- چت‌های پین‌شدهٔ نامحدود در سمت کلاینت (Local Unlimited Pinned Chats): سقف پین به ۱۰۰۰ افزایش می‌یابد؛ محدودیت سرور تلگرام همچنان ممکن است اعمال شود.
+- زمان با ثانیه (Show Time Seconds)
 - غیرفعال‌کردن گردکردن اعداد (Disable Number Rounding)
+
+### رسانه و استوری
+- غیرفعال‌کردن استوری‌ها (Disable Stories)
+- ذخیرهٔ رسانهٔ سکرت/محوشونده (Save Secret Media)
+- جلوگیری از حذف رسانه (Prevent Media Deletion): با روشن‌کردن، درخواست‌های حذف پیام ارسال نمی‌شوند.
+- ذخیرهٔ استوری‌های محافظت‌شده در گالری (Save Protected Stories)
+- ذخیرهٔ پیام صوتی به‌عنوان موسیقی (Save Voice as Music)
+
+### پروفایل و رابط کاربری
+- برچسب تماس مشترک (Mutual Contact Badge) با علامت ✓ در عنوان پروفایل
+- نمایش ID و DC در پروفایل و هدر تنظیمات (Show ID & DC in Profile)
 - مخفی‌کردن بنر پیام‌های پین‌شده (Hide Pinned Messages)
 - مخفی‌کردن تبلیغات اسپانسر (Hide Sponsored Ads)
 - مخفی‌کردن تبلیغ کانال پروکسی (Hide Proxy Sponsor)
 - مخفی‌کردن دکمهٔ ساخت چت جدید (Hide New Chat Button)
-- نمایش همیشگی دکمهٔ پروکسی (Always Show Proxy)
-- نمایش همیشگی دکمهٔ دانلودها (Always Show Downloads)
+- نمایش همیشگی دکمه‌های پروکسی و دانلودها (Always Show Proxy / Downloads)
 - غیرفعال‌کردن کشیدن برگشتی کانال و پروفایل (Disable Channel/Profile Swipe Back)
 - غیرفعال‌کردن کشیدن به کانال بعدی (Disable Pull Up to Next Channel)
-- حذف محدودیت ذخیره و فوروارد محتوا (Remove Content Saving Restrictions)
+- تنظیم اثر Liquid Glass برای نوار ناوبری
+- تقویم جلالی: تاریخ جلالی در هدر تنظیمات نمایش داده می‌شود.
+- انتخابگر زبان: تلگرام از قبل Settings → Language را دارد و نیازی به صفحهٔ جدا نبود.
+
+### اتصالات، ترجمه و ابزارها
 - افزایش سرعت دانلود و آپلود (Download / Upload Speed Boost)
-- آنلاک محلی تلگرام پرمیوم (Local Telegram Premium)
-- غیرفعال‌کردن لاگ‌های تشخیصی برنامه (Disable App Logging)
-- مخفی‌کردن به‌روزرسانی برنامه (قبلاً با `CHECK_UPDATES=false` در RAZ فعال بود)
-- ترجمهٔ پیام و کل چت بدون پرمیوم (قبلاً در RAZ فعال بود؛ اکنون با ML Kit محلی)
+- ترجمهٔ پیام و کل چت بدون پرمیوم با ML Kit محلی (قبلاً در RAZ فعال بود)
+- ارائه‌دهندهٔ ترجمهٔ آنلاین Google Translate با کلید `Online translator provider`
+- دکمهٔ دسترسی به کانال پروکسی MTProto (`@ProxyMTProto`) در RAZ Settings
+- پشتیبان‌گیری و بازیابی تنظیمات RAZ از طریق کلیپ‌بورد (Settings Backup & Restore)
+- پرمیوم محلی تلگرام (Local Telegram Premium)
+- غیرفعال‌کردن لاگ‌های برنامه (Disable App Logging)
+- مخفی‌کردن به‌روزرسانی برنامه (قبلاً با `CHECK_UPDATES=false` فعال بود)
 
-## قابلیت‌هایی که هنوز به‌شکل کامل به RAZ منتقل نشده‌اند
+## تفاوت‌ها و محدودیت‌های نسخهٔ فعلی
 
-- فیلتر پیام‌ها و شادوبن (Message Filters & Shadow Ban)
-- پیام‌های حذف‌شده، تاریخچهٔ ویرایش و گاوصندوق (Vault) با پشتیبان‌گیری
-- نمایش شمارهٔ پیام کنار زمان (Show Message ID)
-- نمایش حجم فایل رسانه‌ها (Show Media File Size)
-- ذخیرهٔ رسانهٔ محوشونده/سکرت (Save Secret / Self-Destructing Media)
-- جلوگیری از حذف رسانه (Prevent Media Deletion)
-- ذخیرهٔ استوری‌های محافظت‌شده در گالری (Save Protected Stories)
-- ذخیرهٔ پیام‌های صوتی به‌عنوان موسیقی (Save Voice Messages)
-- برچسب تماس مشترک (Mutual Contact Badge)
-- نمایش ID و DC در پروفایل (Show ID & DC in Profile)
-- کپی با منبع/امضا (Copy Attribution)
-- چت‌های پین‌شدهٔ نامحدود محلی (Local Unlimited Pinned Chats)
-- اسکراپر پروکسی MTProto (MTProto Proxy Scraper)
-- تقویم سفارشی (میلادی/هجری/جلالی) و انتخابگر زبان درون‌برنامه‌ای
-- استودیوی Liquid Glass، تم‌های فصلی و پشتیبان‌گیری/بازیابی تنظیمات
-- ارائه‌دهنده‌های ترجمهٔ شخص ثالث (Google/Bing/Yandex/DeepL/OpenAI)
+- فیلتر پیام نسخهٔ ساده و فقط کلیدواژه‌ای است؛ regex، حالت Blur/Hide و شادوبن کامل ندارد.
+- گاوصندوق نسخهٔ ساده است: شناسهٔ حذف‌ها و متن ویرایش‌های جدید را نگه می‌دارد؛ رسانه، تاریخچهٔ کامل ویرایش و پشتیبان ZIP ندارد.
+- اسکراپر پروکسی فعلاً فقط کانال `@ProxyMTProto` را باز می‌کند و پارسر خودکار ندارد.
+- تقویم فقط جلالی است و تبدیل هجری/میلادی جداگانه ندارد.
+- ذخیرهٔ استوری محافظت‌شده با بازکردن گزینهٔ اشتراک‌گذاری انجام می‌شود و به اجازهٔ سرور تلگرام وابسته است.
+- Prevention حذف رسانه یک کلید سراسری است و همهٔ حذف‌ها را متوقف می‌کند.

@@ -67,7 +67,7 @@ RAZ translation requirements and acceptance checks:
 
 RAZ now carries built-in features that TeleVip Next provided as a separate LSPosed module. Open **Settings → RAZ → RAZ Settings** to toggle each feature.
 
-Implemented toggles: hide seen status, hide typing indicator, hide online status, hide story view receipts, hide phone number, disable stories, auto-reveal spoilers, show time seconds, disable number rounding, hide pinned banner, hide sponsored ads, hide proxy sponsor, hide new chat button, always show proxy button, always show downloads button, disable channel/profile swipe back, disable pull-up to next channel, remove saving/forwarding restrictions, download and upload speed boost, local Telegram Premium, and disable app logging.
+Implemented toggles: hide seen/typing/online/story receipts and phone number; disable stories; auto-reveal spoilers; show time seconds, message ID and media file size; disable number rounding; hide pinned banner, ads, proxy sponsor, new-chat button; always show proxy/downloads; disable channel/profile swipe back and next-channel pull; remove saving/forwarding restrictions; save secret media, protected stories and voice as music; mutual badge and ID/DC profile; copy attribution; local unlimited pinned chats; download/upload boost; local Telegram Premium; disable app logging; message filters; Jalali calendar; liquid glass toggle; settings backup/restore; online translator; and a simple RAZ Vault for deleted/edited messages. RAZ Settings also has proxy-channel access and vault buttons.
 
 See [FEATURE_PARITY_FA.md](FEATURE_PARITY_FA.md) for the full comparison with TeleVip Next, including features that are not yet ported.
 
