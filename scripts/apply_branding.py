@@ -1139,8 +1139,20 @@ public final class RazConfig {
         }
         String lower = text.toString().toLowerCase();
         for (String keyword : raw.split(",")) {
-            String clean = keyword.trim().toLowerCase();
-            if (!clean.isEmpty() && lower.contains(clean)) {
+            String clean = keyword.trim();
+            if (clean.isEmpty()) {
+                continue;
+            }
+            if (clean.length() > 2 && clean.startsWith("/") && clean.endsWith("/")) {
+                try {
+                    if (java.util.regex.Pattern.compile(clean.substring(1, clean.length() - 1), java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.DOTALL).matcher(text).find()) {
+                        return "[filtered]";
+                    }
+                    continue;
+                } catch (Throwable ignored) {
+                }
+            }
+            if (lower.contains(clean.toLowerCase())) {
                 return "[filtered]";
             }
         }
@@ -1389,6 +1401,59 @@ public class RazSettingsActivity extends BaseFragment {
         r'\1        if (RazConfig.getBool("hide_seen", true)) {\n            return;\n        }\n',
         messages_controller,
         "MessagesController.completeReadTask",
+    )
+
+    # Hide seen status for mentions, reactions and poll votes too.
+    messages_controller = one(
+        r'(        TLRPC\.TL_messages_readMentions req = new TLRPC\.TL_messages_readMentions\(\);\n        req\.peer = getInputPeer\(dialogId\);\n        if \(topicId != 0\) \{\n            req\.top_msg_id = \(int\) topicId;\n            req\.flags \|= 1;\n        \}\n        getConnectionsManager\(\)\.sendRequest\(req, null\);)',
+        '        TLRPC.TL_messages_readMentions req = new TLRPC.TL_messages_readMentions();\n'
+        '        req.peer = getInputPeer(dialogId);\n'
+        '        if (topicId != 0) {\n'
+        '            req.top_msg_id = (int) topicId;\n'
+        '            req.flags |= 1;\n'
+        '        }\n'
+        '        if (!RazConfig.getBool("hide_seen", true)) {\n'
+        '            getConnectionsManager().sendRequest(req, null);\n'
+        '        }',
+        messages_controller,
+        "MessagesController readMentions hide",
+    )
+    messages_controller = one(
+        r'(        TLRPC\.TL_messages_readReactions req = new TLRPC\.TL_messages_readReactions\(\);\n        req\.peer = getInputPeer\(dialogId\);\n\n        if \(topicId != 0\) \{\n            if \(isMonoForum\(dialogId\)\) \{\n                req\.saved_peer_id = getInputPeer\(topicId\);\n                req\.flags \|= 2;\n            \} else \{\n                req\.top_msg_id = \(int\) topicId;\n                req\.flags \|= 1;\n            \}\n        \}\n        getConnectionsManager\(\)\.sendRequest\(req, \(response, error\) -> \{\n\n        \}\);)',
+        '        TLRPC.TL_messages_readReactions req = new TLRPC.TL_messages_readReactions();\n'
+        '        req.peer = getInputPeer(dialogId);\n'
+        '        if (topicId != 0) {\n'
+        '            if (isMonoForum(dialogId)) {\n'
+        '                req.saved_peer_id = getInputPeer(topicId);\n'
+        '                req.flags |= 2;\n'
+        '            } else {\n'
+        '                req.top_msg_id = (int) topicId;\n'
+        '                req.flags |= 1;\n'
+        '            }\n'
+        '        }\n'
+        '        if (!RazConfig.getBool("hide_seen", true)) {\n'
+        '            getConnectionsManager().sendRequest(req, (response, error) -> {\n'
+        '            });\n'
+        '        }',
+        messages_controller,
+        "MessagesController readReactions hide",
+    )
+    messages_controller = one(
+        r'(        TLRPC\.TL_messages_readPollVotes req = new TLRPC\.TL_messages_readPollVotes\(\);\n        req\.peer = getInputPeer\(dialogId\);\n\n        if \(topicId != 0\) \{\n            if \(isMonoForum\(dialogId\)\) \{\n                //req\.saved_peer_id = getInputPeer\(topicId\);\n                //req\.flags \|= 2;\n            \} else \{\n                req\.top_msg_id = \(int\) topicId;\n                req\.flags \|= 1;\n            \}\n        \}\n        getConnectionsManager\(\)\.sendRequest\(req, \(response, error\) -> \{\}\);)',
+        '        TLRPC.TL_messages_readPollVotes req = new TLRPC.TL_messages_readPollVotes();\n'
+        '        req.peer = getInputPeer(dialogId);\n'
+        '        if (topicId != 0) {\n'
+        '            if (isMonoForum(dialogId)) {\n'
+        '            } else {\n'
+        '                req.top_msg_id = (int) topicId;\n'
+        '                req.flags |= 1;\n'
+        '            }\n'
+        '        }\n'
+        '        if (!RazConfig.getBool("hide_seen", true)) {\n'
+        '            getConnectionsManager().sendRequest(req, (response, error) -> {});\n'
+        '        }',
+        messages_controller,
+        "MessagesController readPollVotes hide",
     )
 
     # Hide typing indicator.
@@ -1861,6 +1926,73 @@ public class RazVaultActivity extends BaseFragment {
 }
 ''', encoding="utf-8")
 
+    (messenger_dir / "RazProxyScraper.java").write_text('''package org.telegram.messenger;
+
+import android.content.Context;
+import android.widget.Toast;
+
+import org.telegram.utils.proxy.ProxySettings;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLDecoder;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class RazProxyScraper {
+    private RazProxyScraper() {
+    }
+
+    public static void scrape(Context context) {
+        new Thread(() -> {
+            int added = 0;
+            try {
+                HttpURLConnection connection = (HttpURLConnection) new URL("https://t.me/s/ProxyMTProto").openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+                BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), "UTF-8"));
+                StringBuilder html = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    html.append(line).append('\\n');
+                }
+                reader.close();
+                connection.disconnect();
+                Pattern pattern = Pattern.compile("tg://proxy\\\\?server=([^&<> ]+)&port=(\\\\d+)&secret=([^&<> ]+)");
+                Matcher matcher = pattern.matcher(html.toString());
+                while (matcher.find()) {
+                    try {
+                        String server = URLDecoder.decode(matcher.group(1), "UTF-8");
+                        int port = Integer.parseInt(matcher.group(2));
+                        String secret = URLDecoder.decode(matcher.group(3), "UTF-8");
+                        if (secret.endsWith("\\"")) secret = secret.substring(0, secret.length() - 1);
+                        if (server.endsWith("\\"")) server = server.substring(0, server.length() - 1);
+                        ProxySettings settings = ProxySettings.builder()
+                                .setAddress(server)
+                                .setPort(port)
+                                .setUser("")
+                                .setPassword("")
+                                .setSecret(secret)
+                                .setType(ProxySettings.Type.MTPROTO)
+                                .build();
+                        SharedConfig.addProxy(new SharedConfig.ProxyInfo(settings));
+                        added++;
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } catch (Throwable error) {
+                FileLog.e("RAZ proxy scraper failed", error);
+            }
+            final int total = added;
+            AndroidUtilities.runOnUIThread(() -> Toast.makeText(context, "Added " + total + " MTProto proxies", Toast.LENGTH_SHORT).show());
+        }).start();
+    }
+}
+''', encoding="utf-8")
+
     # Add filter keywords and backup/vault buttons to RazSettingsActivity.
     raz_settings_path = ui_dir / "RazSettingsActivity.java"
     raz_settings = raz_settings_path.read_text(encoding="utf-8")
@@ -1893,8 +2025,8 @@ public class RazVaultActivity extends BaseFragment {
         '        vault.setOnClickListener(v -> presentFragment(new RazVaultActivity()));\n'
         '        list.addView(vault);\n'
         '        Button proxy = new Button(context);\n'
-        '        proxy.setText("Open MTProto proxy channel");\n'
-        '        proxy.setOnClickListener(v -> { try { context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/ProxyMTProto"))); } catch (Throwable ignored) {} });\n'
+        '        proxy.setText("Fetch MTProto proxies from @ProxyMTProto");\n'
+        '        proxy.setOnClickListener(v -> org.telegram.messenger.RazProxyScraper.scrape(context));\n'
         '        list.addView(proxy);\n'
         '        fragmentView = scrollView;\n'
         '        return fragmentView;\n'
@@ -1999,6 +2131,26 @@ public class RazVaultActivity extends BaseFragment {
         '            }\n',
         profile,
         "ProfileActivity ID/DC and mutual badge",
+    )
+    profile = one(
+        r'(        \} else if \(position == phoneRow \|\| position == numberRow\) \{\n            if \(editRow\(view, position\)\) return true;\n)',
+        '        } else if (position == phoneRow || position == numberRow) {\n'
+        '            if (org.telegram.messenger.RazConfig.getBool("hide_phone", true) && position == phoneRow) {\n'
+        '                return true;\n'
+        '            }\n'
+        '            if (editRow(view, position)) return true;\n',
+        profile,
+        "ProfileActivity hide phone click",
+    )
+    profile = one(
+        r'        \} else if \(position == phoneRow\) \{\n            textToCopy = user\.phone;',
+        '        } else if (position == phoneRow) {\n'
+        '            if (org.telegram.messenger.RazConfig.getBool("hide_phone", true)) {\n'
+        '                return false;\n'
+        '            }\n'
+        '            textToCopy = user.phone;',
+        profile,
+        "ProfileActivity hide phone copy",
     )
     profile_path.write_text(profile, encoding="utf-8")
 
