@@ -2865,7 +2865,7 @@ public final class RazVault {
         SecureRandom random = new SecureRandom();
         random.nextBytes(salt);
         random.nextBytes(iv);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1");
         SecretKey key = factory.generateSecret(new PBEKeySpec(password.toCharArray(), salt, 12000, 256));
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
         cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.getEncoded(), "AES"), new IvParameterSpec(iv));
@@ -2885,7 +2885,7 @@ public final class RazVault {
         byte[] iv = new byte[16];
         System.arraycopy(data, 0, salt, 0, 16);
         System.arraycopy(data, 16, iv, 0, 16);
-        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+        SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1");
         SecretKey key = factory.generateSecret(new PBEKeySpec(password.toCharArray(), salt, 12000, 256));
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
         cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key.getEncoded(), "AES"), new IvParameterSpec(iv));

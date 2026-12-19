@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  checks: write
 
 concurrency:
   group: raz-android-build-universal
@@ -256,7 +257,7 @@ jobs:
           set -euo pipefail
           cd upstream
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :TMessagesProj_App:assembleAfatRelease
+          ./gradlew --no-daemon --stacktrace :TMessagesProj_App:assembleAfatRelease 2>&1 | tee /tmp/gradle-build.log
 
       - name: Build debug test APK (ARMv7 + ARM64)
         if: env.RAZ_RELEASE_READY != 'true'
@@ -267,7 +268,36 @@ jobs:
           set -euo pipefail
           cd upstream
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :TMessagesProj_App:assembleAfatDebug
+          ./gradlew --no-daemon --stacktrace :TMessagesProj_App:assembleAfatDebug 2>&1 | tee /tmp/gradle-build.log
+
+      - name: Report build error summary
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          [ -f /tmp/gradle-build.log ] || exit 0
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          lines = open('/tmp/gradle-build.log', errors='replace').read().splitlines()
+          picked = [l for l in lines if re.search(r'(^e: |error:|FAILED|Execution failed|What went wrong|Caused by)', l)]
+          if not picked:
+              picked = lines[-150:]
+          summary = '\n'.join(picked[:150])[:60000]
+          payload = {
+              "name": "RAZ build error details",
+              "head_sha": os.environ["GITHUB_SHA"],
+              "status": "completed",
+              "conclusion": "failure",
+              "output": {"title": "Gradle build error", "summary": summary or "No error lines captured."},
+          }
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/check-runs",
+              data=json.dumps(payload).encode(), method="POST",
+              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"})
+          print(urllib.request.urlopen(req).status)
+          PY
 
       - name: Collect release APK, source overlay, and signing fingerprint
         if: env.RAZ_RELEASE_READY == 'true'
