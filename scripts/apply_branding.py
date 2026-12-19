@@ -2281,7 +2281,7 @@ public class RazVaultActivity extends BaseFragment {
 }
 ''', encoding="utf-8")
 
-    (messenger_dir / "RazProxyScraper.java").write_text('''package org.telegram.messenger;
+    (messenger_dir / "RazProxyScraper.java").write_text(r'''package org.telegram.messenger;
 
 import android.content.Context;
 import android.widget.Toast;
@@ -2338,8 +2338,8 @@ public final class RazProxyScraper {
                         String server = URLDecoder.decode(matcher.group(1), "UTF-8");
                         int port = Integer.parseInt(matcher.group(2));
                         String secret = URLDecoder.decode(matcher.group(3), "UTF-8");
-                        if (secret.endsWith("\\"")) secret = secret.substring(0, secret.length() - 1);
-                        if (server.endsWith("\\"")) server = server.substring(0, server.length() - 1);
+                        if (secret.endsWith("\"")) secret = secret.substring(0, secret.length() - 1);
+                        if (server.endsWith("\"")) server = server.substring(0, server.length() - 1);
                         String key = server + ":" + port + ":" + secret;
                         if (!seen.add(key)) {
                             duplicates++;
