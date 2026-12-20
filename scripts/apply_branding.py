@@ -718,7 +718,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
                             .addOnFailureListener(error -> AndroidUtilities.runOnUIThread(() -> done.run(null, true))))
                     .addOnFailureListener(error -> AndroidUtilities.runOnUIThread(() -> done.run(null, true)));
         } catch (Exception e) {
-            FileLog.e("RAZ ML Kit translation failed to start", e);
+            org.telegram.messenger.FileLog.e("RAZ ML Kit translation failed to start", e);
             AndroidUtilities.runOnUIThread(() -> done.run(null, true));
         }
     }
