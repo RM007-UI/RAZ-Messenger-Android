@@ -1013,6 +1013,74 @@ def main() -> int:
         raise RuntimeError("Could not set the iOS sheet row text size")
     bottom_sheet_path.write_text(bottom_sheet, encoding="utf-8")
 
+    # Telegram iOS inset grouped lists: a little more side margin and rounder cards.
+    universal_recycler_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalRecyclerView.java"
+    universal_recycler = universal_recycler_path.read_text(encoding="utf-8")
+    old_group_metrics = "setSections(dp(12), dp(16)"
+    new_group_metrics = "setSections(dp(16), dp(18)"
+    group_count = universal_recycler.count(old_group_metrics)
+    if group_count == 2:
+        universal_recycler = universal_recycler.replace(old_group_metrics, new_group_metrics)
+    elif new_group_metrics not in universal_recycler:
+        raise RuntimeError(f"Expected 2 inset grouped-list section defaults; found {group_count}")
+    universal_recycler_path.write_text(universal_recycler, encoding="utf-8")
+
+    # iOS settings rows: larger labels, slightly taller rows and rounder icon tiles.
+    settings_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java"
+    settings_source = settings_path.read_text(encoding="utf-8")
+    setting_patches = (
+        ("titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);", "settings row title size"),
+        ("valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "valueView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);", "settings row value size"),
+        ("MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? 60 : 50), MeasureSpec.EXACTLY)", "MeasureSpec.makeMeasureSpec(dp(mini ? 44 : twoLines ? 64 : 52), MeasureSpec.EXACTLY)", "settings row height"),
+        ("final float r = dp(10);", "final float r = dp(12);", "settings icon tile radius"),
+    )
+    for old_value, new_value, label in setting_patches:
+        if old_value in settings_source:
+            settings_source = settings_source.replace(old_value, new_value, 1)
+        elif new_value not in settings_source:
+            raise RuntimeError("Could not tune " + label)
+    settings_path.write_text(settings_source, encoding="utf-8")
+
+    # iOS profile header typography: the profile name is the screen's large title.
+    profile2_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity2.java"
+    profile2 = profile2_path.read_text(encoding="utf-8")
+    profile_patches = (
+        ("title.setTextSize(25);", "title.setTextSize(27);", "profile large title size"),
+        ("subtitle.setTextSize(14);", "subtitle.setTextSize(15);", "profile subtitle size"),
+    )
+    for old_value, new_value, label in profile_patches:
+        if old_value in profile2:
+            profile2 = profile2.replace(old_value, new_value, 1)
+        elif new_value not in profile2:
+            raise RuntimeError("Could not tune " + label)
+    profile2_path.write_text(profile2, encoding="utf-8")
+
+    # iOS-style wheel picker: a soft rounded selection band behind the middle value
+    # instead of two color lines. Applies to date, time and timer pickers.
+    number_picker_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/NumberPicker.java"
+    number_picker = number_picker_path.read_text(encoding="utf-8")
+    old_picker_divider = "        mSelectionDivider.setColor(getThemedColor(Theme.key_featuredStickers_addButton));"
+    new_picker_divider = "        mSelectionDivider.setColor(getThemedColor(Theme.key_featuredStickers_addButton));\n        mSelectionDivider.setAlpha(0);"
+    if old_picker_divider in number_picker:
+        number_picker = number_picker.replace(old_picker_divider, new_picker_divider, 1)
+    elif new_picker_divider not in number_picker:
+        raise RuntimeError("Could not hide the Android picker divider lines")
+    old_picker_draw = "        x += textOffset;\n        float y = mCurrentScrollOffset;"
+    new_picker_draw = """        x += textOffset;
+        float y = mCurrentScrollOffset;
+        if (mSelectorElementHeight > 0 && getMeasuredHeight() > 0) {
+            Paint razPickerHighlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+            razPickerHighlight.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhiteGrayText), 0.14f));
+            float razPickerRow = mSelectorElementHeight * 0.82f;
+            float razPickerMid = getMeasuredHeight() / 2f;
+            canvas.drawRoundRect(AndroidUtilities.dp(8), razPickerMid - razPickerRow / 2f, getWidth() - AndroidUtilities.dp(8), razPickerMid + razPickerRow / 2f, razPickerRow / 2f, razPickerRow / 2f, razPickerHighlight);
+        }"""
+    if old_picker_draw in number_picker:
+        number_picker = number_picker.replace(old_picker_draw, new_picker_draw, 1)
+    elif "razPickerHighlight" not in number_picker:
+        raise RuntimeError("Could not add the iOS wheel picker selection band")
+    number_picker_path.write_text(number_picker, encoding="utf-8")
+
     # RAZ uses the same free on-device ML Kit translation approach as the Rooyesh helper.
     # Translation models download on first use and are then reused locally; no Telegram Premium API.
     translate_gradle_path = upstream / "TMessagesProj/build.gradle"
