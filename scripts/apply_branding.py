@@ -1094,6 +1094,154 @@ def main() -> int:
             chat_activity = chat_activity.replace(old_tr, new_tr, 1)
     chat_activity_path.write_text(chat_activity, encoding="utf-8")
 
+    # RAZ iOS feature-screen port: calls, stories, media player, camera,
+    # tablet/landscape layout, in-app icons and message sounds.
+    def raz_ios_patch(path, pairs, label):
+        source = path.read_text(encoding="utf-8")
+        changed = False
+        for pair in pairs:
+            old_value, new_value = pair[0], pair[1]
+            count = pair[2] if len(pair) > 2 else 1
+            if old_value in source:
+                source = source.replace(old_value, new_value) if count == 0 else source.replace(old_value, new_value, count)
+                changed = True
+            elif new_value not in source:
+                raise RuntimeError("Could not apply iOS " + label + ": " + old_value[:80])
+        if changed:
+            path.write_text(source, encoding="utf-8")
+
+    ui_root = upstream / "TMessagesProj/src/main/java/org/telegram/ui"
+
+    # Calls list (CallLogActivity): iOS-style tinted circular call button and roomier empty state.
+    raz_ios_patch(ui_root / "CallLogActivity.java", (
+        (
+            "imageView.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 1));",
+            "android.graphics.drawable.GradientDrawable razCallBg = new android.graphics.drawable.GradientDrawable();\n"
+            "            razCallBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);\n"
+            "            razCallBg.setColor(Theme.multAlpha(Theme.getColor(Theme.key_telegram_color), 0.12f));\n"
+            "            imageView.setBackground(razCallBg);",
+        ),
+        (
+            "addView(imageView, LayoutHelper.createFrame(48, 48, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL, 8, 0, 8, 0));",
+            "addView(imageView, LayoutHelper.createFrame(42, 42, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL, 8, 0, 8, 0));",
+        ),
+        ("emptyTextView1.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);", "emptyTextView1.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);"),
+        ("emptyTextView2.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);", "emptyTextView2.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);"),
+    ), "calls screen")
+
+    # Stories: larger caption type, roomier caption margins and 3dp rounded progress bars.
+    raz_ios_patch(ui_root / "Stories/StoryCaptionView.java", (
+        ("textPaint.setTextSize(dp(15));", "textPaint.setTextSize(dp(16));"),
+        ("showMorePaint.setTextSize(dp(16));", "showMorePaint.setTextSize(dp(17));"),
+        ("horizontalPadding = dp(16);", "horizontalPadding = dp(18);"),
+        ("verticalPadding = dp(8);", "verticalPadding = dp(10);"),
+    ), "story captions")
+    raz_ios_patch(ui_root / "Stories/StoryLinesDrawable.java", (
+        (
+            "rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(dpf2(2), dpf2(5), zoomT * (index == a ? 1 : 0)));",
+            "rectTmp.set(x, 0, x + sectionWidth, AndroidUtilities.lerp(dpf2(3), dpf2(5), zoomT * (index == a ? 1 : 0)));",
+            0,
+        ),
+        ("float roundRadius = Math.min(sectionWidth / 2f, dp(1));", "float roundRadius = Math.min(sectionWidth / 2f, dp(1.5f));"),
+        ("gapWidth = dp(2);", "gapWidth = dp(3);"),
+        ("final float sectionWidth = (fullWidth - dp(5 * 2) - gapWidth * (count - 1)) / (float) count;", "final float sectionWidth = (fullWidth - dp(6 * 2) - gapWidth * (count - 1)) / (float) count;"),
+        ("final float indexX = dp(5) + gapWidth * index + sectionWidth * (index + .5f);", "final float indexX = dp(6) + gapWidth * index + sectionWidth * (index + .5f);"),
+    ), "story progress bars")
+
+    # Media player: heavier rounded seek bar with larger labels, iOS photo title size.
+    raz_ios_patch(ui_root / "Components/VideoPlayerSeekBar.java", (
+        ("private int lineHeight = AndroidUtilities.dp(4);", "private int lineHeight = AndroidUtilities.dp(5);"),
+        ("private int smallLineHeight = AndroidUtilities.dp(2);", "private int smallLineHeight = AndroidUtilities.dp(3);"),
+        ("currentRadius = AndroidUtilities.dp(6);", "currentRadius = AndroidUtilities.dp(7);"),
+        ("int newRad = AndroidUtilities.dp(pressed ? 8 : 6);", "int newRad = AndroidUtilities.dp(pressed ? 9 : 7);"),
+        ("timestampLabelPaint.setTextSize(AndroidUtilities.dp(12));", "timestampLabelPaint.setTextSize(AndroidUtilities.dp(13));"),
+    ), "media player seek bar")
+    raz_ios_patch(ui_root / "PhotoViewer.java", (
+        ("titleTextView[i].setTextSize(20);", "titleTextView[i].setTextSize(17);"),
+        ("videoPlayerTime.setTextSize(14);", "videoPlayerTime.setTextSize(15);"),
+    ), "media viewer typography")
+
+    # Camera and story recorder: iOS-like round gallery thumbnails and larger shutter ring.
+    raz_ios_patch(ui_root / "Stories/recorder/StoryRecorder.java", (
+        ("titleTextView.setTextSize(20);", "titleTextView.setTextSize(17);"),
+    ), "story recorder title")
+    raz_ios_patch(ui_root / "Stories/recorder/RecordControl.java", (
+        ("galleryImage.setRoundRadius(dp(6));", "galleryImage.setRoundRadius(dp(12));"),
+        ("Theme.createRoundRectDrawable(dp(6), 0xFF2E2E2F)", "Theme.createRoundRectDrawable(dp(12), 0xFF2E2E2F)"),
+        ("float or = Math.max(dpf2(33.5f), r + lerp(dpf2(4.5f), dp(9), touchIsCenterT)", "float or = Math.max(dpf2(35f), r + lerp(dpf2(4.5f), dp(9), touchIsCenterT)"),
+    ), "camera record control")
+
+    # Tablet and landscape: phone-like navigation/emoji density and aligned attach preview header.
+    raz_ios_patch(ui_root / "ActionBar/ActionBar.java", (
+        (
+            "paint.setTextSize(dp(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20));",
+            "paint.setTextSize(dp(17));",
+        ),
+    ), "tablet and landscape action bar title")
+    raz_ios_patch(ui_root / "Components/EmojiView.java", (
+        ("emojiSize = AndroidUtilities.dp(AndroidUtilities.isTablet() ? 40 : 32);", "emojiSize = AndroidUtilities.dp(AndroidUtilities.isTablet() ? 34 : 32);", 0),
+        ("AndroidUtilities.dp(AndroidUtilities.isTablet() ? 60 : 45)", "AndroidUtilities.dp(AndroidUtilities.isTablet() ? 52 : 45)"),
+    ), "tablet emoji density")
+    raz_ios_patch(ui_root / "Components/ChatAttachAlertPhotoLayoutPreview.java", (
+        (
+            "Gravity.TOP | Gravity.LEFT, AndroidUtilities.isTablet() ? 64 : 56, 0, 40, 0",
+            "Gravity.TOP | Gravity.LEFT, 56, 0, 40, 0",
+        ),
+    ), "tablet attach preview header")
+
+    # In-app icons: iOS-style outlined symbols for call, video call, camera and attach.
+    drawable_dir = upstream / "TMessagesProj/src/main/res/drawable"
+    raz_ios_icons = {
+        "menu_call_create_2_24.xml": (24, "M6.6,3.5 L9,3.5 C9.4,3.5 9.75,3.78 9.85,4.17 L10.55,7.3 C10.64,7.7 10.5,8.1 10.2,8.4 L8.6,10 C9.8,12.4 11.6,14.2 14,15.4 L15.6,13.8 C15.9,13.5 16.3,13.36 16.7,13.45 L19.83,14.15 C20.22,14.25 20.5,14.6 20.5,15 L20.5,17.5 C20.5,19.43 18.93,21 17,21 C9.54,21 3,14.46 3,7 C3,5.07 4.57,3.5 6.6,3.5 Z"),
+        "menu_videocall.xml": (24, "M3.5,7 C3.5,5.6 4.6,4.5 6,4.5 L13,4.5 C14.4,4.5 15.5,5.6 15.5,7 L15.5,17 C15.5,18.4 14.4,19.5 13,19.5 L6,19.5 C4.6,19.5 3.5,18.4 3.5,17 Z M15.5,10.2 L20.5,7 L20.5,17 L15.5,13.8 Z"),
+        "outline_attach_camera_24.xml": (24, "M4,8 C4,6.6 5.1,5.5 6.5,5.5 L8.2,5.5 L9.3,3.8 C9.6,3.3 10.1,3 10.7,3 L13.3,3 C13.9,3 14.4,3.3 14.7,3.8 L15.8,5.5 L17.5,5.5 C18.9,5.5 20,6.6 20,8 L20,17.5 C20,18.9 18.9,20 17.5,20 L6.5,20 C5.1,20 4,18.9 4,17.5 Z M12,9.2 A3.6,3.6 0 1 0 12,16.4 A3.6,3.6 0 1 0 12,9.2 Z"),
+        "mini_attach.xml": (16, "M17.5,8 L9,16.5 C8,17.5 6.4,17.5 5.4,16.5 C4.4,15.5 4.4,13.9 5.4,12.9 L14.8,3.5 C16.4,1.9 19,1.9 20.6,3.5 C22.2,5.1 22.2,7.7 20.6,9.3 L11.7,18.2 C9.4,20.5 5.8,20.5 3.5,18.2 C1.2,15.9 1.2,12.3 3.5,10 L11.2,2.3"),
+    }
+    for icon_name, (icon_size, icon_path) in raz_ios_icons.items():
+        icon_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            f'    android:width="{icon_size}dp"\n'
+            f'    android:height="{icon_size}dp"\n'
+            '    android:viewportWidth="24"\n'
+            '    android:viewportHeight="24">\n'
+            '    <path\n'
+            '        android:fillColor="#00000000"\n'
+            '        android:strokeColor="#FFFFFFFF"\n'
+            '        android:strokeWidth="1.8"\n'
+            '        android:strokeLineCap="round"\n'
+            '        android:strokeLineJoin="round"\n'
+            f'        android:pathData="{icon_path}" />\n'
+            '</vector>\n'
+        )
+        (drawable_dir / icon_name).write_text(icon_xml, encoding="utf-8")
+
+    # In-app message sounds: replace the send/receive tones with short iOS-like chimes.
+    raw_dir = upstream / "TMessagesProj/src/main/res/raw"
+    import math as raz_math
+    import struct as raz_struct
+    import wave as raz_wave
+
+    def raz_write_chime(raw_path, notes):
+        sample_rate = 44100
+        frames = bytearray()
+        for freq, duration, gain in notes:
+            total = int(sample_rate * duration)
+            for index in range(total):
+                t = index / sample_rate
+                attack = min(1.0, index / (sample_rate * 0.006))
+                decay = raz_math.exp(-t * 9.0)
+                value = (raz_math.sin(2 * raz_math.pi * freq * t) + 0.32 * raz_math.sin(4 * raz_math.pi * freq * t)) * attack * decay * gain
+                frames.extend(raz_struct.pack("<h", int(max(-1.0, min(1.0, value)) * 32767)))
+        with raz_wave.open(str(raw_path), "wb") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(sample_rate)
+            wav_file.writeframes(bytes(frames))
+
+    raz_write_chime(raw_dir / "sound_out.wav", ((1318.5, 0.15, 0.5), (1760.0, 0.22, 0.45)))
+    raz_write_chime(raw_dir / "sound_in.wav", ((1760.0, 0.14, 0.45), (1318.5, 0.22, 0.45)))
+
     # iOS navigation typography, sheets, context menus and alert corners.
     action_bar_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
     action_bar = action_bar_path.read_text(encoding="utf-8")
