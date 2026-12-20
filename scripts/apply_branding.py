@@ -1050,7 +1050,7 @@ def main() -> int:
     elif "razPill.setCornerRadius" not in unread_cell:
         raise RuntimeError("Could not restyle the unread marker background")
     old_unread_arrow = "        imageView.setPadding(0, AndroidUtilities.dp(2), 0, 0);"
-    new_unread_arrow = "        imageView.setPadding(0, AndroidUtilities.dp(2), 0, 0);\n        imageView.setVisibility(View.GONE);"
+    new_unread_arrow = "        imageView.setPadding(0, AndroidUtilities.dp(2), 0, 0);\n        imageView.setVisibility(android.view.View.GONE);"
     if old_unread_arrow in unread_cell:
         unread_cell = unread_cell.replace(old_unread_arrow, new_unread_arrow, 1)
     old_unread_text = """        textView = new TextView(context);
