@@ -1081,6 +1081,18 @@ def main() -> int:
         raise RuntimeError("Could not add the iOS wheel picker selection band")
     number_picker_path.write_text(number_picker, encoding="utf-8")
 
+    # iOS alert buttons: 17sp labels with blue tint (color comes from the iOS palette).
+    alert_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java"
+    alert_source = alert_path.read_text(encoding="utf-8")
+    alert_button_size = "TypedValue.COMPLEX_UNIT_DIP, 17);"
+    old_alert_button_text = "TypedValue.COMPLEX_UNIT_DIP, 16);"
+    if alert_button_size not in alert_source:
+        button_count = alert_source.count(old_alert_button_text)
+        if button_count < 4:
+            raise RuntimeError(f"Expected alert dialog button text sizes; found {button_count}")
+        alert_source = alert_source.replace(old_alert_button_text, alert_button_size)
+    alert_path.write_text(alert_source, encoding="utf-8")
+
     # RAZ uses the same free on-device ML Kit translation approach as the Rooyesh helper.
     # Translation models download on first use and are then reused locally; no Telegram Premium API.
     translate_gradle_path = upstream / "TMessagesProj/build.gradle"
