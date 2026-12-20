@@ -1000,6 +1000,100 @@ def main() -> int:
         raise RuntimeError("Could not set the iOS compose text size")
     compose_path.write_text(compose_source, encoding="utf-8")
 
+    # RAZ iOS structural UI pass: real layout changes, not only colors.
+    # 1) Telegram iOS chat list has no divider line between rows.
+    dialog_cell_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
+    dialog_cell = dialog_cell_path.read_text(encoding="utf-8")
+    if "if (useSeparator) {" in dialog_cell:
+        dialog_cell = dialog_cell.replace("if (useSeparator) {", "if (false && useSeparator) {")
+    if "if (useSeparator || true) {" in dialog_cell:
+        dialog_cell = dialog_cell.replace(
+            "if (useSeparator || true) {",
+            "if (false && (useSeparator || true)) {",
+            1,
+        )
+    dialog_cell = dialog_cell.replace("(useSeparator ? 1 : 0)", "0")
+    if "if (false && useSeparator) {" not in dialog_cell:
+        raise RuntimeError("Could not hide the chat-list dividers for the iOS layout")
+    dialog_cell_path.write_text(dialog_cell, encoding="utf-8")
+
+    # 2) iOS chat-list time label is 13sp (Telegram Android uses 12sp).
+    raz_theme_ui_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java"
+    raz_theme_ui = raz_theme_ui_path.read_text(encoding="utf-8")
+    for old_time, new_time in (
+        ("dialogs_timePaint.setTextSize(dp(12));", "dialogs_timePaint.setTextSize(dp(13));"),
+        ("dialogs_timePaintBold.setTextSize(dp(12));", "dialogs_timePaintBold.setTextSize(dp(13));"),
+        ("dialogs_timePaintBoldAccent.setTextSize(dp(12));", "dialogs_timePaintBoldAccent.setTextSize(dp(13));"),
+    ):
+        if old_time in raz_theme_ui:
+            raz_theme_ui = raz_theme_ui.replace(old_time, new_time, 1)
+        elif new_time not in raz_theme_ui:
+            raise RuntimeError("Could not set the iOS chat-list time size: " + old_time)
+    raz_theme_ui_path.write_text(raz_theme_ui, encoding="utf-8")
+
+    # 3) iOS "Unread messages" marker: a small centered capsule instead of a full-width bar.
+    unread_cell_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatUnreadCell.java"
+    unread_cell = unread_cell_path.read_text(encoding="utf-8")
+    old_unread_bg = """        backgroundLayout = new FrameLayout(context);
+        backgroundLayout.setBackgroundResource(R.drawable.newmsg_divider);
+        backgroundLayout.getBackground().setColorFilter(new PorterDuffColorFilter(getColor(Theme.key_chat_unreadMessagesStartBackground), PorterDuff.Mode.MULTIPLY));
+        addView(backgroundLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 27, Gravity.LEFT | Gravity.TOP, 0, 7, 0, 0));"""
+    new_unread_bg = """        backgroundLayout = new FrameLayout(context);
+        android.graphics.drawable.GradientDrawable razPill = new android.graphics.drawable.GradientDrawable();
+        razPill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        razPill.setCornerRadius(AndroidUtilities.dp(15));
+        razPill.setColor(getColor(Theme.key_chat_unreadMessagesStartBackground));
+        backgroundLayout.setBackground(razPill);
+        addView(backgroundLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 30, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 8, 0, 0));"""
+    if old_unread_bg in unread_cell:
+        unread_cell = unread_cell.replace(old_unread_bg, new_unread_bg, 1)
+    elif "razPill.setCornerRadius" not in unread_cell:
+        raise RuntimeError("Could not restyle the unread marker background")
+    old_unread_arrow = "        imageView.setPadding(0, AndroidUtilities.dp(2), 0, 0);"
+    new_unread_arrow = "        imageView.setPadding(0, AndroidUtilities.dp(2), 0, 0);\n        imageView.setVisibility(View.GONE);"
+    if old_unread_arrow in unread_cell:
+        unread_cell = unread_cell.replace(old_unread_arrow, new_unread_arrow, 1)
+    old_unread_text = """        textView = new TextView(context);
+        textView.setPadding(0, 0, 0, AndroidUtilities.dp(1));
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        textView.setTextColor(getColor(Theme.key_chat_unreadMessagesStartText));
+        textView.setTypeface(AndroidUtilities.bold());
+        addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 32, 0, 32, 0));"""
+    new_unread_text = """        textView = new TextView(context);
+        textView.setPadding(AndroidUtilities.dp(14), 0, AndroidUtilities.dp(14), AndroidUtilities.dp(1));
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        textView.setTextColor(getColor(Theme.key_chat_unreadMessagesStartText));
+        textView.setTypeface(AndroidUtilities.bold());
+        textView.setGravity(Gravity.CENTER);
+        backgroundLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));"""
+    if old_unread_text in unread_cell:
+        unread_cell = unread_cell.replace(old_unread_text, new_unread_text, 1)
+    elif "backgroundLayout.addView(textView" not in unread_cell:
+        raise RuntimeError("Could not restyle the unread marker text")
+    unread_cell_path.write_text(unread_cell, encoding="utf-8")
+
+    # Keep the centered unread capsule moving with the chat side menu.
+    chat_activity_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java"
+    chat_activity = chat_activity_path.read_text(encoding="utf-8")
+    unread_translate_pairs = (
+        (
+            "((ChatUnreadCell) view).getTextView().setTranslationX(getSideMenuWidth() / 2f);",
+            "((ChatUnreadCell) view).getTextView().setTranslationX(getSideMenuWidth() / 2f);\n                    ((ChatUnreadCell) view).getBackgroundLayout().setTranslationX(getSideMenuWidth() / 2f);",
+        ),
+        (
+            "unreadCell.getTextView().setTranslationX(getSideMenuWidth() / 2f);",
+            "unreadCell.getTextView().setTranslationX(getSideMenuWidth() / 2f);\n                    unreadCell.getBackgroundLayout().setTranslationX(getSideMenuWidth() / 2f);",
+        ),
+        (
+            "((ChatUnreadCell) holder.itemView).getTextView().setTranslationX(getSideMenuWidth() / 2f);",
+            "((ChatUnreadCell) holder.itemView).getTextView().setTranslationX(getSideMenuWidth() / 2f);\n                ((ChatUnreadCell) holder.itemView).getBackgroundLayout().setTranslationX(getSideMenuWidth() / 2f);",
+        ),
+    )
+    for old_tr, new_tr in unread_translate_pairs:
+        if old_tr in chat_activity:
+            chat_activity = chat_activity.replace(old_tr, new_tr, 1)
+    chat_activity_path.write_text(chat_activity, encoding="utf-8")
+
     # iOS navigation typography, sheets, context menus and alert corners.
     action_bar_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
     action_bar = action_bar_path.read_text(encoding="utf-8")
