@@ -1093,6 +1093,20 @@ def main() -> int:
         alert_source = alert_source.replace(old_alert_button_text, alert_button_size)
     alert_path.write_text(alert_source, encoding="utf-8")
 
+    # iOS chat-list folder tabs: 15sp labels with a 12sp unread counter.
+    filter_tabs_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/FilterTabsView.java"
+    filter_tabs = filter_tabs_path.read_text(encoding="utf-8")
+    filter_patches = (
+        ("textCounterPaint.setTextSize(dpf2(11f));", "textCounterPaint.setTextSize(dpf2(12f));", "folder tab counter size"),
+        ("textPaint.setTextSize(dpf2(14f));", "textPaint.setTextSize(dpf2(15f));", "folder tab label size"),
+    )
+    for old_value, new_value, label in filter_patches:
+        if old_value in filter_tabs:
+            filter_tabs = filter_tabs.replace(old_value, new_value, 1)
+        elif new_value not in filter_tabs:
+            raise RuntimeError("Could not tune " + label)
+    filter_tabs_path.write_text(filter_tabs, encoding="utf-8")
+
     # RAZ uses the same free on-device ML Kit translation approach as the Rooyesh helper.
     # Translation models download on first use and are then reused locally; no Telegram Premium API.
     translate_gradle_path = upstream / "TMessagesProj/build.gradle"
