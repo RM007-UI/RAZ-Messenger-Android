@@ -923,6 +923,96 @@ def main() -> int:
         raise RuntimeError("Could not round iOS alert dialogs")
     alert_path.write_text(alert_source, encoding="utf-8")
 
+    # Telegram iOS large title: the main chat list shows a taller, heavier title than
+    # inner screens. Keep the native ActionBar, add a per-screen size override.
+    action_bar = action_bar_path.read_text(encoding="utf-8")
+    if "private boolean razLargeTitle;" not in action_bar:
+        action_bar = action_bar.replace(
+            "private boolean glassMode;",
+            "private boolean glassMode;\n    private boolean razLargeTitle;",
+            1,
+        )
+    large_title_setter = """    public void setRazLargeTitle(boolean value) {
+        if (razLargeTitle != value) {
+            razLargeTitle = value;
+            requestLayout();
+        }
+    }
+
+    public void setMenuOffsetSuppressed(boolean menuOffsetSuppressed) {"""
+    if "public void setRazLargeTitle(boolean value)" not in action_bar:
+        if "    public void setMenuOffsetSuppressed(boolean menuOffsetSuppressed) {" not in action_bar:
+            raise RuntimeError("Could not locate ActionBar.setMenuOffsetSuppressed")
+        action_bar = action_bar.replace(
+            "    public void setMenuOffsetSuppressed(boolean menuOffsetSuppressed) {",
+            large_title_setter,
+            1,
+        )
+    large_title_size = "titleTextView[i].setTextSize(razLargeTitle ? 22 : 17);"
+    if large_title_size not in action_bar:
+        size_count = action_bar.count("titleTextView[i].setTextSize(17);")
+        if size_count != 3:
+            raise RuntimeError(f"Expected 3 ActionBar title size calls; found {size_count}")
+        action_bar = action_bar.replace("titleTextView[i].setTextSize(17);", large_title_size)
+    old_large_measure = "MeasureSpec.makeMeasureSpec(dp(24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST)"
+    new_large_measure = "MeasureSpec.makeMeasureSpec(dp(razLargeTitle ? 30 : 24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST)"
+    if old_large_measure in action_bar:
+        action_bar = action_bar.replace(old_large_measure, new_large_measure, 1)
+    elif new_large_measure not in action_bar:
+        raise RuntimeError("Could not enlarge the ActionBar title measure for the iOS large title")
+    action_bar_path.write_text(action_bar, encoding="utf-8")
+
+    tabs_metrics_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java"
+    tabs_metrics = tabs_metrics_path.read_text(encoding="utf-8")
+    old_main_tabs_anchor = "            actionBar.getTitlesContainer().setTranslationX(dp(4));"
+    new_main_tabs_anchor = (
+        "            actionBar.setRazLargeTitle(true);\n"
+        "            actionBar.getTitlesContainer().setTranslationX(dp(4));"
+    )
+    if old_main_tabs_anchor in tabs_metrics:
+        tabs_metrics = tabs_metrics.replace(old_main_tabs_anchor, new_main_tabs_anchor, 1)
+    elif "actionBar.setRazLargeTitle(true);" not in tabs_metrics:
+        raise RuntimeError("Could not enable the iOS large title on the main chat list")
+    tabs_metrics_path.write_text(tabs_metrics, encoding="utf-8")
+
+    # Telegram iOS segmented tabs: larger label and a short rounded capsule indicator
+    # instead of the full-width underline.
+    sliding_tab_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/SlidingTabView.java"
+    sliding_tab = sliding_tab_path.read_text(encoding="utf-8")
+    old_sliding_text = "tab.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);"
+    new_sliding_text = "tab.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);"
+    if old_sliding_text in sliding_tab:
+        sliding_tab = sliding_tab.replace(old_sliding_text, new_sliding_text, 1)
+    elif new_sliding_text not in sliding_tab:
+        raise RuntimeError("Could not tune the iOS sliding-tab label size")
+    old_sliding_paint = "        paint.setColor(0xffffffff);"
+    new_sliding_paint = "        paint.setColor(0xffffffff);\n        paint.setAntiAlias(true);"
+    if old_sliding_paint in sliding_tab:
+        sliding_tab = sliding_tab.replace(old_sliding_paint, new_sliding_paint, 1)
+    elif new_sliding_paint not in sliding_tab:
+        raise RuntimeError("Could not smooth the iOS sliding-tab indicator")
+    old_sliding_indicator = "        canvas.drawRect(tabX, getHeight() - AndroidUtilities.dp(2), (tabX + tabWidth), getHeight(), paint);"
+    new_sliding_indicator = """        float razIndent = Math.min(AndroidUtilities.dp(28), tabWidth * 0.28f);
+        float razIndicatorHeight = AndroidUtilities.dp(3);
+        float razIndicatorBottom = getHeight() - AndroidUtilities.dp(2);
+        canvas.drawRoundRect(tabX + razIndent, razIndicatorBottom - razIndicatorHeight, tabX + tabWidth - razIndent, razIndicatorBottom, razIndicatorHeight / 2f, razIndicatorHeight / 2f, paint);"""
+    if old_sliding_indicator in sliding_tab:
+        sliding_tab = sliding_tab.replace(old_sliding_indicator, new_sliding_indicator, 1)
+    elif "razIndicatorHeight" not in sliding_tab:
+        raise RuntimeError("Could not restyle the sliding-tab indicator as an iOS capsule")
+    sliding_tab_path.write_text(sliding_tab, encoding="utf-8")
+
+    # iOS action sheets use a slightly larger, calmer row label than Android sheets.
+    bottom_sheet_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BottomSheet.java"
+    bottom_sheet = bottom_sheet_path.read_text(encoding="utf-8")
+    old_sheet_item_text = "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);"
+    new_sheet_item_text = "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"
+    if old_sheet_item_text in bottom_sheet:
+        bottom_sheet = bottom_sheet.replace(old_sheet_item_text, new_sheet_item_text, 1)
+    elif new_sheet_item_text not in bottom_sheet:
+        raise RuntimeError("Could not set the iOS sheet row text size")
+    bottom_sheet_path.write_text(bottom_sheet, encoding="utf-8")
+
     # RAZ uses the same free on-device ML Kit translation approach as the Rooyesh helper.
     # Translation models download on first use and are then reused locally; no Telegram Premium API.
     translate_gradle_path = upstream / "TMessagesProj/build.gradle"
