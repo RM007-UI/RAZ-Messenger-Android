@@ -459,59 +459,308 @@ def main() -> int:
             value -= 0x100000000
         return str(value)
 
-    palette = {
-        "windowBackgroundWhite": "FF0B0D12",
-        "windowBackgroundGray": "FF07080C",
-        "windowBackgroundChecked": "FF1B1E26",
-        "actionBarDefault": "FF10131A",
-        "actionBarDefaultTitle": "FFF5F7FC",
-        "actionBarDefaultIcon": "FFF5F7FC",
-        "actionBarDefaultSearch": "FFE8ECF5",
-        "actionBarDefaultSubtitle": "FFA0A7B4",
-        "actionBarDefaultSubmenuBackground": "FF1B1E26",
-        "windowBackgroundWhiteBlackText": "FFF1F3F8",
-        "windowBackgroundWhiteGrayText": "FFA1A8B5",
-        "windowBackgroundWhiteGrayText2": "FF9098A7",
-        "windowBackgroundWhiteGrayText3": "FF7D8594",
-        "windowBackgroundWhiteGrayIcon": "FF858D9B",
+    # Telegram iOS design language for RAZ: grouped surfaces, system blue accent, iOS
+    # switches, translucent navigation and the signature blue gradient outgoing bubbles.
+    ios_shared = {
+        "divider": "FF38383A",
+        "chats_unreadCounterText": "FFFFFFFF",
+        "chats_verifiedCheck": "FFFFFFFF",
+        "chat_outBubbleGradientAnimated": "0",
+        "chat_unreadMessagesStartText": "FFFFFFFF",
+        "chat_unreadMessagesStartArrowIcon": "FFFFFFFF",
+        "chat_wallpaper_gradient_rotation": "60",
+        "chat_mediaTimeBackground": "99000000",
+        "chat_mediaTimeText": "FFFFFFFF",
+    }
+    dark_palette = {
+        "windowBackgroundWhite": "FF121214",
+        "windowBackgroundGray": "FF000000",
+        "windowBackgroundChecked": "FF1C1C1E",
+        "actionBarDefault": "FF1C1C1E",
+        "actionBarDefaultTitle": "FFFFFFFF",
+        "actionBarDefaultIcon": "FF0A84FF",
+        "actionBarDefaultSearch": "FFFFFFFF",
+        "actionBarDefaultSearchPlaceholder": "FF8E8E93",
+        "actionBarDefaultSubtitle": "FF8E8E93",
+        "actionBarDefaultSubmenuBackground": "FF1C1C1E",
+        "actionBarDefaultSubmenuItem": "FFFFFFFF",
+        "actionBarDefaultSubmenuItemIcon": "FF0A84FF",
+        "actionBarDefaultSubmenuSeparator": "FF38383A",
+        "windowBackgroundWhiteBlackText": "FFFFFFFF",
+        "windowBackgroundWhiteGrayText": "FF8E8E93",
+        "windowBackgroundWhiteGrayText2": "FF98989E",
+        "windowBackgroundWhiteGrayText3": "FF7C7C82",
+        "windowBackgroundWhiteGrayIcon": "FF8E8E93",
         "windowBackgroundWhiteBlueText": "FF0A84FF",
-        "windowBackgroundWhiteLinkText": "FF64A9FF",
+        "windowBackgroundWhiteLinkText": "FF0A84FF",
+        "windowBackgroundWhiteValueText": "FF8E8E93",
+        "windowBackgroundWhiteHintText": "FF8E8E93",
         "dialogTextBlue": "FF0A84FF",
-        "dialogBackground": "FF191C24",
-        "dialogBackgroundGray": "FF252832",
-        "divider": "FF292D36",
-        "chats_name": "FFF1F3F8",
-        "chats_nameMessage": "FFA1A8B5",
-        "chats_nameMessage_threeLines": "FFA1A8B5",
+        "dialogTextBlue2": "FF0A84FF",
+        "dialogBackground": "FF1C1C1E",
+        "dialogBackgroundGray": "FF2C2C2E",
+        "dialogTextBlack": "FFFFFFFF",
+        "dialogTextGray": "FF8E8E93",
+        "dialogTextGray2": "FF98989E",
+        "dialogTextGray3": "FF7C7C82",
+        "dialogInputField": "FF2C2C2E",
+        "dialogInputFieldActivated": "FF0A84FF",
+        "divider": "FF38383A",
+        "graySection": "FF1C1C1E",
+        "key_graySectionText": "FF8E8E93",
+        "listSelectorSDK21": "1F0A84FF",
+        "chats_name": "FFFFFFFF",
+        "chats_nameMessage": "FF8E8E93",
+        "chats_nameMessage_threeLines": "FF8E8E93",
+        "chats_date": "FF8E8E93",
+        "chats_date_bold": "FF8E8E93",
+        "chats_draft": "FFFF453A",
         "chats_unreadCounter": "FF0A84FF",
+        "chats_unreadCounterMuted": "FF636366",
+        "chats_unreadCounterText": "FFFFFFFF",
+        "chats_actionBackground": "FF2C2C2E",
+        "chats_actionIcon": "FF0A84FF",
+        "chats_actionPressedBackground": "FF3A3A3C",
+        "chats_muteIcon": "FF8E8E93",
+        "chats_verifiedBackground": "FF0A84FF",
+        "chats_verifiedCheck": "FFFFFFFF",
+        "chats_menuBackground": "FF1C1C1E",
+        "chats_menuItemText": "FFFFFFFF",
+        "chats_menuItemIcon": "FF0A84FF",
+        "chats_menuItemCheck": "FF0A84FF",
+        "chats_menuName": "FFFFFFFF",
+        "chats_archiveBackground": "FF1C1C1E",
+        "chats_archiveIcon": "FF8E8E93",
+        "chats_archiveText": "FF8E8E93",
         "telegram_color": "FF0A84FF",
-        "chat_addContact": "FF64A9FF",
-        "chat_outBubbleSelected": "FF0769D8",
-        "chat_inBubbleSelected": "FF303746",
-        "chats_actionBackground": "FF222630",
-        "chat_inBubble": "FF252934",
-        "chat_inBubbleSelected": "FF303745",
-        "chat_outBubble": "FF0A84FF",
-        "chat_messageTextIn": "FFF1F3F8",
+        "chat_addContact": "FF0A84FF",
+        "chat_outBubble": "FF2569D9",
+        "chat_outBubbleSelected": "FF1D5AC0",
+        "chat_outBubbleGradient": "FF2E7BF0",
+        "chat_outBubbleGradient2": "FF3D8BFF",
+        "chat_outBubbleGradient3": "FF5AA9FF",
+        "chat_outBubbleSelectedOverlay": "14000000",
+        "chat_outBubbleGradientSelectedOverlay": "14000000",
+        "chat_inBubble": "FF262628",
+        "chat_inBubbleSelected": "FF3A3A3C",
+        "chat_inBubbleSelectedOverlay": "14000000",
+        "chat_messageTextIn": "FFFFFFFF",
         "chat_messageTextOut": "FFFFFFFF",
-        "chat_messagePanelBackground": "FF171A21",
-        "chat_messagePanelHint": "FF8F97A6",
-        "chat_messagePanelVoiceBackground": "FF20242D",
-        "chat_topPanelLine": "FF2B303A",
-        "glass_tabUnselected": "FF8A93A3",
+        "chat_messagePanelBackground": "FF1C1C1E",
+        "chat_messagePanelHint": "FF8E8E93",
+        "chat_messagePanelText": "FFFFFFFF",
+        "chat_messagePanelIcons": "FF8E8E93",
+        "chat_messagePanelSend": "FF0A84FF",
+        "chat_messagePanelVoiceBackground": "FF2C2C2E",
+        "chat_messagePanelVoicePressed": "FF3A3A3C",
+        "chat_messagePanelCursor": "FF0A84FF",
+        "chat_topPanelBackground": "FF1C1C1E",
+        "chat_topPanelTitle": "FFFFFFFF",
+        "chat_topPanelMessage": "FF8E8E93",
+        "chat_topPanelClose": "FF8E8E93",
+        "chat_topPanelLine": "FF38383A",
+        "chat_serviceBackground": "CC1C1C1E",
+        "chat_serviceBackgroundSelected": "E62C2C2E",
+        "chat_serviceText": "FF8E8E93",
+        "chat_serviceLink": "FF0A84FF",
+        "chat_unreadMessagesStartBackground": "FF0A84FF",
+        "chat_unreadMessagesStartText": "FFFFFFFF",
+        "chat_unreadMessagesStartArrowIcon": "FFFFFFFF",
+        "chat_wallpaper": "FF0B1220",
+        "chat_wallpaper_gradient_to": "FF0E1A2F",
+        "key_chat_wallpaper_gradient_to2": "FF0B1220",
+        "key_chat_wallpaper_gradient_to3": "FF16233A",
+        "chat_wallpaper_gradient_rotation": "60",
+        "chat_selectedBackground": "1F0A84FF",
+        "chat_attachIcon": "FF8E8E93",
+        "chat_attachActiveTab": "FF0A84FF",
+        "chat_attachUnactiveTab": "FF8E8E93",
+        "glass_tabUnselected": "FF8E8E93",
         "glass_tabSelected": "FF0A84FF",
         "glass_tabSelectedText": "FF0A84FF",
-        "glass_defaultIcon": "DFF5F7FC",
-        "glass_defaultText": "DFF5F7FC",
-        "glass_targetMainTabs": "B81A1D25",
-        "glass_targetMainTopPanel": "B8181B22",
+        "glass_defaultIcon": "DFFFFFFF",
+        "glass_defaultText": "DFFFFFFF",
+        "glass_targetMainTabs": "B81C1C1E",
+        "glass_targetMainTopPanel": "B81C1C1E",
+        "switchTrack": "FF3A3A3C",
+        "switchTrackChecked": "FF34C759",
+        "switchTrackBlue": "FF3A3A3C",
+        "switchTrackBlueChecked": "FF34C759",
+        "switchTrackBlueThumb": "FFFFFFFF",
+        "switchTrackBlueThumbChecked": "FFFFFFFF",
+        "switchTrackBlueSelector": "1FFFFFFF",
+        "switchTrackBlueSelectorChecked": "1F34C759",
+        "switch2Track": "FF3A3A3C",
+        "switch2TrackChecked": "FF34C759",
+        "emptyListPlaceholder": "FF48484A",
+        "profile_actionBackground": "FF2C2C2E",
+        "profile_actionIcon": "FF0A84FF",
+        "profile_actionPressedBackground": "FF3A3A3C",
+        "profile_status": "FF8E8E93",
+        "profile_tabSelectedLine": "FF0A84FF",
+        "profile_tabSelectedText": "FF0A84FF",
+        "profile_tabText": "FF8E8E93",
+        "profile_tabSelector": "140A84FF",
+        "profile_title": "FFFFFFFF",
+        "chat_replyPanelName": "FF0A84FF",
+        "chat_replyPanelLine": "FF38383A",
+        "chat_replyPanelClose": "FF8E8E93",
+        "chat_replyPanelIcons": "FF8E8E93",
+        "chat_mediaTimeBackground": "99000000",
+        "chat_mediaTimeText": "FFFFFFFF",
     }
-    for theme_asset in (
-        upstream / "TMessagesProj/src/main/assets/darkblue.attheme",
-        upstream / "TMessagesProj/src/main/assets/night.attheme",
-    ):
+    for key, value in ios_shared.items():
+        dark_palette.setdefault(key, value)
+    light_palette = {
+        "windowBackgroundWhite": "FFFFFFFF",
+        "windowBackgroundGray": "FFF2F2F7",
+        "windowBackgroundChecked": "FFE5E5EA",
+        "actionBarDefault": "FFF9F9FB",
+        "actionBarDefaultTitle": "FF000000",
+        "actionBarDefaultIcon": "FF007AFF",
+        "actionBarDefaultSearch": "FF000000",
+        "actionBarDefaultSearchPlaceholder": "FF8E8E93",
+        "actionBarDefaultSubtitle": "FF8E8E93",
+        "actionBarDefaultSubmenuBackground": "FFFFFFFF",
+        "actionBarDefaultSubmenuItem": "FF000000",
+        "actionBarDefaultSubmenuItemIcon": "FF007AFF",
+        "actionBarDefaultSubmenuSeparator": "FFC6C6C8",
+        "windowBackgroundWhiteBlackText": "FF000000",
+        "windowBackgroundWhiteGrayText": "FF8E8E93",
+        "windowBackgroundWhiteGrayText2": "FF6D6D72",
+        "windowBackgroundWhiteGrayText3": "FF8E8E93",
+        "windowBackgroundWhiteGrayIcon": "FF8E8E93",
+        "windowBackgroundWhiteBlueText": "FF007AFF",
+        "windowBackgroundWhiteLinkText": "FF007AFF",
+        "windowBackgroundWhiteValueText": "FF8E8E93",
+        "windowBackgroundWhiteHintText": "FF8E8E93",
+        "dialogTextBlue": "FF007AFF",
+        "dialogTextBlue2": "FF007AFF",
+        "dialogBackground": "FFFFFFFF",
+        "dialogBackgroundGray": "FFE5E5EA",
+        "dialogTextBlack": "FF000000",
+        "dialogTextGray": "FF8E8E93",
+        "dialogTextGray2": "FF6D6D72",
+        "dialogTextGray3": "FF8E8E93",
+        "dialogInputField": "FFF2F2F7",
+        "dialogInputFieldActivated": "FF007AFF",
+        "divider": "FFC6C6C8",
+        "graySection": "FFF2F2F7",
+        "key_graySectionText": "FF6D6D72",
+        "listSelectorSDK21": "14007AFF",
+        "chats_name": "FF000000",
+        "chats_nameMessage": "FF8E8E93",
+        "chats_nameMessage_threeLines": "FF8E8E93",
+        "chats_date": "FF8E8E93",
+        "chats_date_bold": "FF8E8E93",
+        "chats_draft": "FFFF3B30",
+        "chats_unreadCounter": "FF007AFF",
+        "chats_unreadCounterMuted": "FFC7C7CC",
+        "chats_unreadCounterText": "FFFFFFFF",
+        "chats_actionBackground": "FF007AFF",
+        "chats_actionIcon": "FFFFFFFF",
+        "chats_actionPressedBackground": "FF0062CC",
+        "chats_muteIcon": "FF8E8E93",
+        "chats_verifiedBackground": "FF007AFF",
+        "chats_verifiedCheck": "FFFFFFFF",
+        "chats_menuBackground": "FFFFFFFF",
+        "chats_menuItemText": "FF000000",
+        "chats_menuItemIcon": "FF007AFF",
+        "chats_menuItemCheck": "FF007AFF",
+        "chats_menuName": "FF000000",
+        "chats_archiveBackground": "FFFFFFFF",
+        "chats_archiveIcon": "FF8E8E93",
+        "chats_archiveText": "FF8E8E93",
+        "telegram_color": "FF007AFF",
+        "chat_addContact": "FF007AFF",
+        "chat_outBubble": "FF007AFF",
+        "chat_outBubbleSelected": "FF0062CC",
+        "chat_outBubbleGradient": "FF1A8CFF",
+        "chat_outBubbleGradient2": "FF38A2FF",
+        "chat_outBubbleGradient3": "FF65C2FF",
+        "chat_outBubbleSelectedOverlay": "14000000",
+        "chat_outBubbleGradientSelectedOverlay": "14000000",
+        "chat_inBubble": "FFFFFFFF",
+        "chat_inBubbleSelected": "FFE5E5EA",
+        "chat_inBubbleSelectedOverlay": "14000000",
+        "chat_messageTextIn": "FF000000",
+        "chat_messageTextOut": "FFFFFFFF",
+        "chat_messagePanelBackground": "FFF6F6F8",
+        "chat_messagePanelHint": "FF8E8E93",
+        "chat_messagePanelText": "FF000000",
+        "chat_messagePanelIcons": "FF8E8E93",
+        "chat_messagePanelSend": "FF007AFF",
+        "chat_messagePanelVoiceBackground": "FFE5E5EA",
+        "chat_messagePanelVoicePressed": "FFD1D1D6",
+        "chat_messagePanelCursor": "FF007AFF",
+        "chat_topPanelBackground": "FFF9F9FB",
+        "chat_topPanelTitle": "FF000000",
+        "chat_topPanelMessage": "FF8E8E93",
+        "chat_topPanelClose": "FF8E8E93",
+        "chat_topPanelLine": "FFC6C6C8",
+        "chat_serviceBackground": "CCE9E9EF",
+        "chat_serviceBackgroundSelected": "E6DCDCE2",
+        "chat_serviceText": "FF6D6D72",
+        "chat_serviceLink": "FF007AFF",
+        "chat_unreadMessagesStartBackground": "FF007AFF",
+        "chat_unreadMessagesStartText": "FFFFFFFF",
+        "chat_unreadMessagesStartArrowIcon": "FFFFFFFF",
+        "chat_wallpaper": "FFF2F6FC",
+        "chat_wallpaper_gradient_to": "FFE7F1FF",
+        "key_chat_wallpaper_gradient_to2": "FFF2F6FC",
+        "key_chat_wallpaper_gradient_to3": "FFFFFFFF",
+        "chat_wallpaper_gradient_rotation": "60",
+        "chat_selectedBackground": "14007AFF",
+        "chat_attachIcon": "FF8E8E93",
+        "chat_attachActiveTab": "FF007AFF",
+        "chat_attachUnactiveTab": "FF8E8E93",
+        "glass_tabUnselected": "FF8E8E93",
+        "glass_tabSelected": "FF007AFF",
+        "glass_tabSelectedText": "FF007AFF",
+        "glass_defaultIcon": "D9000000",
+        "glass_defaultText": "D9000000",
+        "glass_targetMainTabs": "CCF9F9FB",
+        "glass_targetMainTopPanel": "CCF2F2F7",
+        "switchTrack": "FFE9E9EB",
+        "switchTrackChecked": "FF34C759",
+        "switchTrackBlue": "FFE9E9EB",
+        "switchTrackBlueChecked": "FF34C759",
+        "switchTrackBlueThumb": "FFFFFFFF",
+        "switchTrackBlueThumbChecked": "FFFFFFFF",
+        "switchTrackBlueSelector": "1F000000",
+        "switchTrackBlueSelectorChecked": "1F34C759",
+        "switch2Track": "FFE9E9EB",
+        "switch2TrackChecked": "FF34C759",
+        "emptyListPlaceholder": "FFC7C7CC",
+        "profile_actionBackground": "FFFFFFFF",
+        "profile_actionIcon": "FF007AFF",
+        "profile_actionPressedBackground": "FFE5E5EA",
+        "profile_status": "FF8E8E93",
+        "profile_tabSelectedLine": "FF007AFF",
+        "profile_tabSelectedText": "FF007AFF",
+        "profile_tabText": "FF8E8E93",
+        "profile_tabSelector": "14007AFF",
+        "profile_title": "FF000000",
+        "chat_replyPanelName": "FF007AFF",
+        "chat_replyPanelLine": "FFC6C6C8",
+        "chat_replyPanelClose": "FF8E8E93",
+        "chat_replyPanelIcons": "FF8E8E93",
+        "chat_mediaTimeBackground": "99000000",
+        "chat_mediaTimeText": "FFFFFFFF",
+    }
+    for key, value in ios_shared.items():
+        light_palette.setdefault(key, value)
+    theme_palettes = (
+        ("darkblue.attheme", dark_palette),
+        ("night.attheme", dark_palette),
+        ("day.attheme", light_palette),
+        ("bluebubbles.attheme", light_palette),
+        ("arctic.attheme", light_palette),
+    )
+    for theme_name, palette in theme_palettes:
+        theme_asset = upstream / "TMessagesProj/src/main/assets" / theme_name
         if not theme_asset.is_file():
-            raise RuntimeError(f"Missing dark theme asset: {theme_asset.name}")
+            raise RuntimeError(f"Missing theme asset: {theme_name}")
         source_lines = theme_asset.read_text(encoding="utf-8").splitlines()
         seen = set()
         result_lines = []
@@ -526,17 +775,18 @@ def main() -> int:
             if palette_key not in seen:
                 result_lines.append(palette_key + "=" + signed_argb(palette_value))
         required_colors = {"windowBackgroundWhite", "actionBarDefault", "actionBarDefaultTitle", "windowBackgroundWhiteBlackText"}
-        missing_colors = sorted(required_colors - seen)
+        result_keys = {line.split("=", 1)[0] for line in result_lines if "=" in line}
+        missing_colors = sorted(required_colors - result_keys)
         if missing_colors:
-            raise RuntimeError(f"{theme_asset.name} is missing expected color keys: {', '.join(missing_colors)}")
+            raise RuntimeError(f"{theme_name} is missing expected color keys: {', '.join(missing_colors)}")
         theme_asset.write_text("\n".join(result_lines) + "\n", encoding="utf-8")
 
-    # iMessage-inspired message shapes: fuller capsule corners, keeping grouped-message joins.
+    # Telegram iOS message shapes: large rounded bubbles with tighter grouped-message joins.
     bubble_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java"
     bubble_source = bubble_path.read_text(encoding="utf-8")
     bubble_source, count = re.subn(
         r'newRad = dp\(SharedConfig\.bubbleRadius\);',
-        'newRad = dp(Math.max(18, SharedConfig.bubbleRadius));',
+        'newRad = dp(Math.max(20, SharedConfig.bubbleRadius));',
         bubble_source,
         count=1,
     )
@@ -548,15 +798,15 @@ def main() -> int:
     )
     bubble_source, count = re.subn(
         radius_pattern,
-        lambda match: match.group(1) + 'rad = dp(Math.max(18, SharedConfig.bubbleRadius));\n'
-            + match.group(1) + 'nearRad = dp(10);',
+        lambda match: match.group(1) + 'rad = dp(Math.max(20, SharedConfig.bubbleRadius));\n'
+            + match.group(1) + 'nearRad = dp(8);',
         bubble_source,
     )
     if count < 2:
         raise RuntimeError(f"Expected both standard message bubble radius paths; found {count}")
     bubble_path.write_text(bubble_source, encoding="utf-8")
 
-    # Give the input row a deeper translucent iOS-like pill surface and cool hairline border.
+    # Give the input row the iOS-style translucent capsule surface and cool hairline border.
     # The existing send/attachment/emoji handlers and layout remain intact.
     compose_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java"
     compose_source = compose_path.read_text(encoding="utf-8")
@@ -566,14 +816,88 @@ def main() -> int:
     )
     compose_replacement = (
         r'\1'
-        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(26), dp(1)));\n'
+        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(22), dp(1)));\n'
         '        frameLayout.setClipToOutline(true);\n'
         r'\2'
     )
     compose_source, count = re.subn(compose_anchor, compose_replacement, compose_source, count=1)
     if count != 1:
         raise RuntimeError("Could not attach the RAZ pill-style compose background")
+    old_compose_text_size = "messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);"
+    new_compose_text_size = "messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"
+    if old_compose_text_size in compose_source:
+        compose_source = compose_source.replace(old_compose_text_size, new_compose_text_size, 1)
+    elif new_compose_text_size not in compose_source:
+        raise RuntimeError("Could not set the iOS compose text size")
     compose_path.write_text(compose_source, encoding="utf-8")
+
+    # iOS navigation typography, sheets, context menus and alert corners.
+    action_bar_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
+    action_bar = action_bar_path.read_text(encoding="utf-8")
+    nav_patches = (
+        (
+            "titleTextView[i].setTextSize(glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);",
+            "titleTextView[i].setTextSize(17);",
+            "iOS navigation title size",
+        ),
+        (
+            "titleTextView[i].setTextSize(glassMode ? 17 : AndroidUtilities.isTablet() ? 20 : 18);",
+            "titleTextView[i].setTextSize(17);",
+            "iOS tablet navigation title size",
+        ),
+        (
+            "subtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 16 : 14);",
+            "subtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 14 : 13);",
+            "iOS navigation subtitle size",
+        ),
+        (
+            "additionalSubtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 16 : 14);",
+            "additionalSubtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 14 : 13);",
+            "iOS additional subtitle size",
+        ),
+        (
+            "subtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);",
+            "subtitleTextView.setTextSize(13);",
+            "iOS landscape subtitle size",
+        ),
+        (
+            "additionalSubtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);",
+            "additionalSubtitleTextView.setTextSize(13);",
+            "iOS landscape additional subtitle size",
+        ),
+    )
+    for old_value, new_value, label in nav_patches:
+        if old_value in action_bar:
+            action_bar = action_bar.replace(old_value, new_value)
+        elif new_value not in action_bar:
+            raise RuntimeError("Could not apply " + label)
+    action_bar_path.write_text(action_bar, encoding="utf-8")
+
+    popup_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java"
+    popup_source = popup_path.read_text(encoding="utf-8")
+    old_popup_radius = "path.addRoundRect(AndroidUtilities.rectTmp, dp(12), dp(12), Path.Direction.CW);"
+    new_popup_radius = "path.addRoundRect(AndroidUtilities.rectTmp, dp(14), dp(14), Path.Direction.CW);"
+    if old_popup_radius in popup_source:
+        popup_source = popup_source.replace(old_popup_radius, new_popup_radius, 1)
+    elif new_popup_radius not in popup_source:
+        raise RuntimeError("Could not round iOS context menus")
+    old_popup_selector = "child.setBackground(Theme.createRadSelectorDrawable(color, a == 0 ? 6 : 0, a == count - 1 ? 6 : 0));"
+    new_popup_selector = "child.setBackground(Theme.createRadSelectorDrawable(color, a == 0 ? 8 : 0, a == count - 1 ? 8 : 0));"
+    if old_popup_selector in popup_source:
+        popup_source = popup_source.replace(old_popup_selector, new_popup_selector, 1)
+    elif new_popup_selector not in popup_source:
+        raise RuntimeError("Could not round iOS context menu selection")
+    popup_path.write_text(popup_source, encoding="utf-8")
+
+    alert_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java"
+    alert_source = alert_path.read_text(encoding="utf-8")
+    old_alert_radius = "float rad = dp(12);"
+    new_alert_radius = "float rad = dp(14);"
+    if old_alert_radius in alert_source:
+        alert_source = alert_source.replace(old_alert_radius, new_alert_radius, 1)
+    elif new_alert_radius not in alert_source:
+        raise RuntimeError("Could not round iOS alert dialogs")
+    alert_path.write_text(alert_source, encoding="utf-8")
 
     # RAZ uses the same free on-device ML Kit translation approach as the Rooyesh helper.
     # Translation models download on first use and are then reused locally; no Telegram Premium API.
