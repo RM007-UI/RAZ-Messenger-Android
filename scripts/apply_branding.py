@@ -246,6 +246,16 @@ def main() -> int:
     )
     if count != 1:
         raise RuntimeError("Could not attach Inter to EditTextNoBackgroundStyle")
+    # Apply the RAZ font at theme level so every TextView/EditText/Button in the app uses it.
+    for theme_style_name in ("Theme.TMessages.Start", "Theme.TMessages", "Theme.TMessages.Dark"):
+        styles, count = re.subn(
+            r'(<style name="' + re.escape(theme_style_name) + r'"[^>]*>\s*)',
+            r'\1        <item name="android:fontFamily">@font/raz_inter</item>\n',
+            styles,
+            count=1,
+        )
+        if count != 1:
+            raise RuntimeError(f"Could not attach the RAZ font to {theme_style_name}")
 
     # Avoid a white flash during launch; keep the initial surface consistent with RAZ dark mode.
     for style_name in ("Theme.TMessages.Start", "Theme.TMessages"):
@@ -303,16 +313,56 @@ def main() -> int:
         tabs_activity = tabs_activity.replace(old_liquid_toggle, new_liquid_toggle, 1)
     elif new_liquid_toggle not in tabs_activity:
         raise RuntimeError("Could not enable the navigation-layer glass effect")
+    old_glass_bg = "        tabsView.setBackground(tabsViewBackground);"
+    new_glass_bg = (
+        "        tabsView.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {"
+        " tabsViewBackground, org.telegram.ui.Components.RazGlassDrawable.dockRim(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f), dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f)) }));"
+    )
+    if old_glass_bg in tabs_activity:
+        tabs_activity = tabs_activity.replace(old_glass_bg, new_glass_bg, 1)
+    elif "RazGlassDrawable.dockRim" not in tabs_activity:
+        raise RuntimeError("Could not add the RAZ glass dock rim")
     tabs_activity_path.write_text(tabs_activity, encoding="utf-8")
 
     tabs_layout_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/MainTabsLayout.java"
     tabs_layout = tabs_layout_path.read_text(encoding="utf-8")
     old_selector_alpha = "selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));"
-    new_selector_alpha = "selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.16f));"
+    new_selector_alpha = "selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.24f));"
     if old_selector_alpha in tabs_layout:
         tabs_layout = tabs_layout.replace(old_selector_alpha, new_selector_alpha, 1)
-    elif new_selector_alpha not in tabs_layout:
+    elif "Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.24f)" not in tabs_layout and new_selector_alpha not in tabs_layout:
         raise RuntimeError("Could not tune the selected glass-tab capsule")
+    old_selector_paint_decl = "    final Paint selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);"
+    new_selector_paint_decl = (
+        "    final Paint selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);\n"
+        "    final Paint razSelectorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);"
+    )
+    if old_selector_paint_decl in tabs_layout:
+        tabs_layout = tabs_layout.replace(old_selector_paint_decl, new_selector_paint_decl, 1)
+    old_selector_draw = """            canvas.drawRoundRect(
+                    x - sWidth / 2f, (getHeight() - sHeight) / 2f,
+                    x + sWidth / 2f, (getHeight() + sHeight) / 2f,
+                    sHeight / 2f, sHeight / 2f, selectorPaint);"""
+    new_selector_draw = """            float razLeft = x - sWidth / 2f;
+            float razRight = x + sWidth / 2f;
+            float razTop = (getHeight() - sHeight) / 2f;
+            float razBottom = (getHeight() + sHeight) / 2f;
+            int razAccent = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+            selectorPaint.setShader(new android.graphics.LinearGradient(razLeft, razTop, razRight, razBottom,
+                    new int[] { Theme.multAlpha(android.graphics.Color.WHITE, 0.22f), Theme.multAlpha(razAccent, 0.32f), Theme.multAlpha(razAccent, 0.12f) },
+                    null, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(razLeft, razTop, razRight, razBottom, sHeight / 2f, sHeight / 2f, selectorPaint);
+            selectorPaint.setShader(null);
+            razSelectorStrokePaint.setStyle(Paint.Style.STROKE);
+            razSelectorStrokePaint.setStrokeWidth(org.telegram.messenger.AndroidUtilities.dp(1));
+            razSelectorStrokePaint.setColor(Theme.multAlpha(android.graphics.Color.WHITE, 0.5f));
+            canvas.drawRoundRect(razLeft + org.telegram.messenger.AndroidUtilities.dp(0.5f), razTop + org.telegram.messenger.AndroidUtilities.dp(0.5f),
+                    razRight - org.telegram.messenger.AndroidUtilities.dp(0.5f), razBottom - org.telegram.messenger.AndroidUtilities.dp(0.5f),
+                    sHeight / 2f, sHeight / 2f, razSelectorStrokePaint);"""
+    if old_selector_draw in tabs_layout:
+        tabs_layout = tabs_layout.replace(old_selector_draw, new_selector_draw, 1)
+    elif "razSelectorStrokePaint" not in tabs_layout:
+        raise RuntimeError("Could not add the RAZ liquid-glass selector")
     tabs_layout_path.write_text(tabs_layout, encoding="utf-8")
 
     tabs_cell_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/glass/GlassTabView.java"
@@ -323,6 +373,48 @@ def main() -> int:
         tabs_cell = tabs_cell.replace(old_tab_label_size, new_tab_label_size, 1)
     elif new_tab_label_size not in tabs_cell:
         raise RuntimeError("Could not tune main navigation label size")
+    old_tab_selected_draw = """            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
+            tmpRectF.set(0, 0, viewWidth, getHeight());
+            final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
+            final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+            canvas.save();
+            canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
+            canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            canvas.restore();"""
+    new_tab_selected_draw = """            tmpRectF.set(0, 0, viewWidth, getHeight());
+            final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
+            final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
+            canvas.save();
+            canvas.scale(s, s, tmpRectF.centerX(), tmpRectF.centerY());
+            paintCounterBackground.setShader(new android.graphics.LinearGradient(0, 0, viewWidth, getHeight(),
+                    new int[] { Theme.multAlpha(android.graphics.Color.WHITE, 0.22f * alpha), Theme.multAlpha(colorSelected, 0.30f * alpha), Theme.multAlpha(colorSelected, 0.10f * alpha) },
+                    null, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            paintCounterBackground.setShader(null);
+            paintCounterBackground.setStyle(Paint.Style.STROKE);
+            paintCounterBackground.setStrokeWidth(dp(1));
+            paintCounterBackground.setColor(Theme.multAlpha(android.graphics.Color.WHITE, 0.45f * alpha));
+            tmpRectF.inset(dp(0.5f), dp(0.5f));
+            canvas.drawRoundRect(tmpRectF, r, r, paintCounterBackground);
+            paintCounterBackground.setStyle(Paint.Style.FILL);
+            canvas.restore();"""
+    if old_tab_selected_draw in tabs_cell:
+        tabs_cell = tabs_cell.replace(old_tab_selected_draw, new_tab_selected_draw, 1)
+    old_tab_factor = """        if (id == ANIMATOR_ID_IS_SELECTED) {
+            updateColors();
+        }
+        invalidate();"""
+    new_tab_factor = """        if (id == ANIMATOR_ID_IS_SELECTED) {
+            updateColors();
+            float razSelected = isSelectedAnimator.getFloatValue();
+            imageView.setScaleX(lerp(0.92f, 1.08f, razSelected));
+            imageView.setScaleY(lerp(0.92f, 1.08f, razSelected));
+            textView.setScaleX(lerp(0.96f, 1.03f, razSelected));
+            textView.setScaleY(lerp(0.96f, 1.03f, razSelected));
+        }
+        invalidate();"""
+    if old_tab_factor in tabs_cell:
+        tabs_cell = tabs_cell.replace(old_tab_factor, new_tab_factor, 1)
     tabs_cell_path.write_text(tabs_cell, encoding="utf-8")
 
     dialog_cell_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java"
@@ -474,12 +566,8 @@ def main() -> int:
     )
     compose_replacement = (
         r'\1'
-        '        android.graphics.drawable.GradientDrawable razComposeBackground = '
-        'new android.graphics.drawable.GradientDrawable();\n'
-        '        razComposeBackground.setColor(Color.argb(218, 22, 26, 35));\n'
-        '        razComposeBackground.setCornerRadius(dp(25));\n'
-        '        razComposeBackground.setStroke(dp(1), Color.argb(108, 154, 184, 230));\n'
-        '        frameLayout.setBackground(razComposeBackground);\n'
+        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(26), dp(1)));\n'
+        '        frameLayout.setClipToOutline(true);\n'
         r'\2'
     )
     compose_source, count = re.subn(compose_anchor, compose_replacement, compose_source, count=1)
@@ -579,14 +667,34 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
             return;
         }
         final String input = Uri.decode(text == null ? "" : text);
-        if (org.telegram.messenger.RazConfig.getBool("translator_online", false)) {
-            org.telegram.messenger.RazTranslator.translate(input, fromLng, toLng, done);
+        if (input.trim().isEmpty()) {
+            AndroidUtilities.runOnUIThread(() -> done.run(input, false));
             return;
         }
-        final String source = TranslateLanguage.fromLanguageTag(fromLng == null ? "en" : fromLng);
-        final String target = TranslateLanguage.fromLanguageTag(toLng == null ? "en" : toLng);
+        if (org.telegram.messenger.RazConfig.getBool("translator_online", false)) {
+            org.telegram.messenger.RazTranslator.translate(input, fromLng, toLng, (result, rateLimit) -> {
+                if (result != null && !result.trim().isEmpty()) {
+                    done.run(result, false);
+                } else {
+                    translateWithMlKit(input, fromLng, toLng, done);
+                }
+            });
+            return;
+        }
+        translateWithMlKit(input, fromLng, toLng, (result, rateLimit) -> {
+            if (result != null && !result.trim().isEmpty()) {
+                done.run(result, false);
+                return;
+            }
+            org.telegram.messenger.RazTranslator.translate(input, fromLng, toLng, done);
+        });
+    }
+
+    private static void translateWithMlKit(String input, String fromLng, String toLng, Utilities.Callback2<String, Boolean> done) {
+        final String source = TranslateLanguage.fromLanguageTag(fromLng == null || fromLng.isEmpty() ? "en" : fromLng);
+        final String target = TranslateLanguage.fromLanguageTag(toLng == null || toLng.isEmpty() ? "en" : toLng);
         if (target == null || source == null) {
-            AndroidUtilities.runOnUIThread(() -> done.run(null, false));
+            AndroidUtilities.runOnUIThread(() -> done.run(null, true));
             return;
         }
         if (source.equals(target)) {
@@ -601,19 +709,28 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
                                 final String translated = "fa".equals(target)
                                         ? razCasualizePersian(result)
                                         : result;
-                                AndroidUtilities.runOnUIThread(() -> done.run(translated, false));
+                                if (translated == null || translated.trim().isEmpty()) {
+                                    AndroidUtilities.runOnUIThread(() -> done.run(null, true));
+                                } else {
+                                    AndroidUtilities.runOnUIThread(() -> done.run(translated, false));
+                                }
                             })
-                            .addOnFailureListener(error ->
-                                    AndroidUtilities.runOnUIThread(() -> done.run(null, false))))
-                    .addOnFailureListener(error ->
-                            AndroidUtilities.runOnUIThread(() -> done.run(null, false)));
+                            .addOnFailureListener(error -> AndroidUtilities.runOnUIThread(() -> done.run(null, true))))
+                    .addOnFailureListener(error -> AndroidUtilities.runOnUIThread(() -> done.run(null, true)));
         } catch (Exception e) {
             FileLog.e("RAZ ML Kit translation failed to start", e);
-            AndroidUtilities.runOnUIThread(() -> done.run(null, false));
+            AndroidUtilities.runOnUIThread(() -> done.run(null, true));
         }
     }
 
-"""
+    """
+    translate_alert2, local_translate_count = local_translate_pattern.subn(
+        lambda match: new_local_translate_method,
+        translate_alert2,
+        count=1,
+    )
+    if local_translate_count != 1 and "private static void translateWithMlKit(" not in translate_alert2:
+        raise RuntimeError("Could not replace TranslateAlert2's translation fallback")
     translate_alert2_path.write_text(translate_alert2, encoding="utf-8")
 
     # Enable Telegram's native per-message Translate action on fresh installs.
@@ -722,22 +839,15 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
         translateDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_addContact, resourcesProvider), PorterDuff.Mode.MULTIPLY));
     }"""
     new_update_colors = """    public void updateColors() {
-        int razBlue = android.graphics.Color.rgb(10, 132, 255);
-        textView.setTextColor(android.graphics.Color.rgb(166, 207, 255));
-        GradientDrawable razTranslationGlass = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { android.graphics.Color.argb(42, 235, 245, 255), android.graphics.Color.argb(20, 150, 180, 220) }
-        );
-        razTranslationGlass.setShape(GradientDrawable.RECTANGLE);
-        razTranslationGlass.setCornerRadius(dp(19));
-        razTranslationGlass.setStroke(dp(1), android.graphics.Color.argb(100, 154, 195, 255));
-        setBackground(razTranslationGlass);
+        int razAccent = Theme.getColor(Theme.key_chat_addContact, resourcesProvider);
+        textView.setTextColor(razAccent);
+        setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(19), dp(1), razAccent));
         setElevation(dp(2));
         setClipToOutline(true);
         textView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         menuView.setBackground(Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0));
-        menuView.setColorFilter(new PorterDuffColorFilter(android.graphics.Color.rgb(188, 213, 247), PorterDuff.Mode.MULTIPLY));
-        translateDrawable.setColorFilter(new PorterDuffColorFilter(android.graphics.Color.rgb(166, 207, 255), PorterDuff.Mode.MULTIPLY));
+        menuView.setColorFilter(new PorterDuffColorFilter(razAccent, PorterDuff.Mode.MULTIPLY));
+        translateDrawable.setColorFilter(new PorterDuffColorFilter(razAccent, PorterDuff.Mode.MULTIPLY));
     }"""
     if old_update_colors in translate_button:
         translate_button = translate_button.replace(old_update_colors, new_update_colors, 1)
@@ -901,7 +1011,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
             1,
         )
     helper = r'''
-    private static Typeface getRazTypeface() {
+    public static Typeface getRazTypeface() {
         if (razTypeface != null) {
             return razTypeface;
         }
@@ -934,7 +1044,7 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
     }
 
 '''
-    if "private static Typeface getRazTypeface()" not in utilities:
+    if "public static Typeface getRazTypeface()" not in utilities:
         utilities, count = re.subn(
             r'(?m)^    public static Typeface bold\(\) \{',
             helper + '    public static Typeface bold() {',
@@ -972,19 +1082,15 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
     get_typeface_anchor = "public static Typeface getTypeface(String assetPath) {\n        synchronized (typefaceCache) {"
     get_typeface_replacement = """public static Typeface getTypeface(String assetPath) {
         synchronized (typefaceCache) {
-            if (assetPath != null && (
-                    assetPath.endsWith("rregular.ttf") ||
-                    assetPath.endsWith("rmedium.ttf") ||
-                    assetPath.endsWith("rbold.ttf") ||
-                    assetPath.endsWith("rmediumitalic.ttf"))) {
+            if (assetPath != null && assetPath.startsWith("fonts/")) {
                 if (!typefaceCache.containsKey(assetPath)) {
                     int razStyle = Typeface.NORMAL;
-                    if (assetPath.endsWith("rmedium.ttf") || assetPath.endsWith("rbold.ttf")) {
+                    String lowerPath = assetPath.toLowerCase(java.util.Locale.ROOT);
+                    if (lowerPath.contains("medium") || lowerPath.contains("bold") || lowerPath.contains("extrabold")) {
                         razStyle = Typeface.BOLD;
-                    } else if (assetPath.endsWith("rmediumitalic.ttf")) {
-                        razStyle = Typeface.BOLD_ITALIC;
-                    } else if (assetPath.endsWith("ritalic.ttf")) {
-                        razStyle = Typeface.ITALIC;
+                    }
+                    if (lowerPath.contains("italic")) {
+                        razStyle = razStyle == Typeface.BOLD ? Typeface.BOLD_ITALIC : Typeface.ITALIC;
                     }
                     typefaceCache.put(assetPath, Typeface.create(getRazTypeface(), razStyle));
                 }
@@ -996,11 +1102,246 @@ import com.google.mlkit.nl.translate.TranslatorOptions;"""
         raise RuntimeError("Could not redirect Telegram's shared medium typeface to RAZ fonts")
     utilities_path.write_text(utilities, encoding="utf-8")
 
+    # Use the RAZ font for every canvas/TextView piece of the app: replace hard-coded system
+    # typefaces and apply the composite RAZ typeface to Theme's text paints.
+    font_root = upstream / "TMessagesProj/src/main/java/org/telegram"
+    for java_file in list((font_root / "ui").rglob("*.java")) + list((font_root / "messenger").rglob("*.java")):
+        if java_file.name == "AndroidUtilities.java":
+            continue
+        font_source = java_file.read_text(encoding="utf-8")
+        font_patched = font_source
+        font_patched = font_patched.replace(
+            "Typeface.DEFAULT_BOLD",
+            "android.graphics.Typeface.create(org.telegram.messenger.AndroidUtilities.getRazTypeface(), android.graphics.Typeface.BOLD)",
+        )
+        font_patched = font_patched.replace(
+            "Typeface.SANS_SERIF",
+            "org.telegram.messenger.AndroidUtilities.getRazTypeface()",
+        )
+        font_patched = re.sub(
+            r"\bTypeface\.DEFAULT\b",
+            "org.telegram.messenger.AndroidUtilities.getRazTypeface()",
+            font_patched,
+        )
+        font_patched = re.sub(
+            r'Typeface\.create\(\s*"sans-serif[^"]*"\s*,',
+            "android.graphics.Typeface.create(org.telegram.messenger.AndroidUtilities.getRazTypeface(),",
+            font_patched,
+        )
+        if font_patched != font_source:
+            java_file.write_text(font_patched, encoding="utf-8")
+
+    theme_java = theme_java_path.read_text(encoding="utf-8")
+    raz_typeface_helper = '''
+    private static void razApplyPaintTypeface(Object value) {
+        if (value == null) {
+            return;
+        }
+        if (value instanceof android.graphics.Paint) {
+            android.graphics.Paint paint = (android.graphics.Paint) value;
+            android.graphics.Typeface current = paint.getTypeface();
+            if (current == null || current.equals(android.graphics.Typeface.DEFAULT)
+                    || current.equals(android.graphics.Typeface.DEFAULT_BOLD)
+                    || current.equals(android.graphics.Typeface.SANS_SERIF)) {
+                paint.setTypeface(org.telegram.messenger.AndroidUtilities.getRazTypeface());
+            }
+        } else if (value instanceof Object[]) {
+            Object[] array = (Object[]) value;
+            for (int i = 0; i < array.length; i++) {
+                razApplyPaintTypeface(array[i]);
+            }
+        }
+    }
+
+    public static void razApplyGlobalTypeface() {
+        try {
+            java.lang.reflect.Field[] fields = Theme.class.getDeclaredFields();
+            for (int i = 0; i < fields.length; i++) {
+                java.lang.reflect.Field field = fields[i];
+                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                field.setAccessible(true);
+                razApplyPaintTypeface(field.get(null));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+'''
+    if "public static void razApplyGlobalTypeface()" not in theme_java:
+        theme_java = theme_java.replace(
+            "    public static void createCommonMessageResources() {",
+            raz_typeface_helper + "    public static void createCommonMessageResources() {",
+            1,
+        )
+        theme_java = theme_java.replace(
+            "    public static void applyChatTheme(boolean fontsOnly, boolean bg) {",
+            "    public static void applyChatTheme(boolean fontsOnly, boolean bg) {\n        razApplyGlobalTypeface();",
+            1,
+        )
+        theme_java = theme_java.replace(
+            "        createCommonDialogResources(context);\n",
+            "        createCommonDialogResources(context);\n        razApplyGlobalTypeface();\n",
+            1,
+        )
+    theme_java_path.write_text(theme_java, encoding="utf-8")
+
     # ------------------------------------------------------------------
     # RAZ built-in features ported from TeleVip Next
     # ------------------------------------------------------------------
     messenger_dir = upstream / "TMessagesProj/src/main/java/org/telegram/messenger"
     ui_dir = upstream / "TMessagesProj/src/main/java/org/telegram/ui"
+
+    (ui_dir / "Components/RazGlassDrawable.java").write_text(r'''package org.telegram.ui.Components;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+
+import org.telegram.ui.ActionBar.Theme;
+
+/** A theme-aware glass surface used by RAZ controls in both light and dark mode. */
+public class RazGlassDrawable extends Drawable {
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+    private final float radius;
+    private final float stroke;
+    private final int accent;
+    private final boolean rimOnly;
+    private float inset;
+    private int alpha = 255;
+
+    public RazGlassDrawable(float radius) {
+        this(radius, 2f, 0, false, 0f);
+    }
+
+    public RazGlassDrawable(float radius, float stroke) {
+        this(radius, stroke, 0, false, 0f);
+    }
+
+    public RazGlassDrawable(float radius, float stroke, int accent) {
+        this(radius, stroke, accent, false, 0f);
+    }
+
+    public RazGlassDrawable(float radius, float stroke, int accent, boolean rimOnly, float inset) {
+        this.radius = radius;
+        this.stroke = stroke;
+        this.accent = accent;
+        this.rimOnly = rimOnly;
+        this.inset = inset;
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setStrokeWidth(stroke);
+        glossPaint.setStyle(Paint.Style.STROKE);
+        glossPaint.setStrokeWidth(Math.max(1f, stroke * 0.9f));
+    }
+
+    public static RazGlassDrawable dockRim(float radius, float inset) {
+        return new RazGlassDrawable(radius, 2.2f, 0, true, inset);
+    }
+
+    private int withAlpha(int color) {
+        int a = Math.round(Color.alpha(color) * (alpha / 255f));
+        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+        rect.set(getBounds());
+        rect.inset(inset, inset);
+        if (rect.width() <= 0 || rect.height() <= 0) {
+            return;
+        }
+        final float r = Math.min(radius, Math.min(rect.width(), rect.height()) / 2f);
+        final boolean dark = Theme.isCurrentThemeDark();
+        int top;
+        int bottom;
+        int border;
+        int gloss;
+        if (accent != 0) {
+            int ar = Color.red(accent);
+            int ag = Color.green(accent);
+            int ab = Color.blue(accent);
+            if (dark) {
+                top = Color.argb(238, Math.min(255, ar + 85), Math.min(255, ag + 95), Math.min(255, ab + 100));
+                bottom = Color.argb(242, Math.max(0, ar - 15), Math.max(0, ag - 5), Math.min(255, ab + 10));
+                border = Color.argb(170, 255, 255, 255);
+            } else {
+                top = Color.argb(245, Math.min(255, ar + 110), Math.min(255, ag + 110), Math.min(255, ab + 105));
+                bottom = Color.argb(240, ar, ag, ab);
+                border = Color.argb(190, 255, 255, 255);
+            }
+            gloss = Color.argb(120, 255, 255, 255);
+        } else if (dark) {
+            top = Color.argb(rimOnly ? 26 : 168, 66, 80, 112);
+            bottom = Color.argb(rimOnly ? 20 : 208, 20, 25, 38);
+            border = Color.argb(rimOnly ? 120 : 100, 186, 212, 255);
+            gloss = Color.argb(rimOnly ? 95 : 55, 255, 255, 255);
+        } else {
+            top = Color.argb(rimOnly ? 42 : 242, 255, 255, 255);
+            bottom = Color.argb(rimOnly ? 28 : 212, 235, 242, 255);
+            border = Color.argb(rimOnly ? 210 : 160, 255, 255, 255);
+            gloss = Color.argb(rimOnly ? 150 : 90, 255, 255, 255);
+        }
+        fillPaint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom, withAlpha(top), withAlpha(bottom), Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(rect, r, r, fillPaint);
+        fillPaint.setShader(null);
+        strokePaint.setColor(withAlpha(border));
+        canvas.drawRoundRect(rect, r, r, strokePaint);
+        final RectF inner = new RectF(rect);
+        inner.inset(stroke, stroke);
+        if (inner.width() > 0 && inner.height() > 0) {
+            canvas.save();
+            canvas.clipRect(inner.left, inner.top, inner.right, inner.top + inner.height() * 0.5f);
+            glossPaint.setShader(new LinearGradient(inner.left, inner.top, inner.right, inner.top, new int[] {
+                    Color.TRANSPARENT, withAlpha(gloss), Color.TRANSPARENT
+            }, null, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(inner, Math.max(0f, r - stroke), Math.max(0f, r - stroke), glossPaint);
+            glossPaint.setShader(null);
+            canvas.restore();
+        }
+    }
+
+    @Override
+    public void getOutline(Outline outline) {
+        rect.set(getBounds());
+        rect.inset(inset, inset);
+        float r = Math.min(radius, Math.min(rect.width(), rect.height()) / 2f);
+        outline.setRoundRect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom), Math.max(0f, r));
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+        this.alpha = alpha;
+        invalidateSelf();
+    }
+
+    @Override
+    public int getAlpha() {
+        return alpha;
+    }
+
+    @Override
+    public void setColorFilter(ColorFilter colorFilter) {
+        fillPaint.setColorFilter(colorFilter);
+        invalidateSelf();
+    }
+
+    @Override
+    public int getOpacity() {
+        return PixelFormat.TRANSLUCENT;
+    }
+}
+''', encoding="utf-8")
 
     (messenger_dir / "RazConfig.java").write_text('''package org.telegram.messenger;
 
@@ -1689,6 +2030,25 @@ import org.telegram.ui.Components.LayoutHelper;
 public class RazSettingsActivity extends BaseFragment {
 
     @Override
+    public boolean onFragmentCreate() {
+        if (org.telegram.messenger.RazLock.needsSettingsUnlock()) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (org.telegram.ui.LaunchActivity.instance == null) {
+                    return;
+                }
+                org.telegram.messenger.RazLock.promptUnlock(org.telegram.ui.LaunchActivity.instance, 0L,
+                    () -> AndroidUtilities.runOnUIThread(() -> {
+                        if (org.telegram.ui.LaunchActivity.instance != null) {
+                            org.telegram.ui.LaunchActivity.instance.presentFragment(new RazSettingsActivity());
+                        }
+                    }), null);
+            });
+            return false;
+        }
+        return super.onFragmentCreate();
+    }
+
+    @Override
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
@@ -2210,7 +2570,8 @@ public final class RazTranslator {
     private static String get(String url, String headerName, String headerValue) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(15000);
-        connection.setReadTimeout(20000);
+        connection.setReadTimeout(25000);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) RAZ/1.0");
         if (headerName != null) {
             connection.setRequestProperty(headerName, headerValue);
         }
@@ -2229,6 +2590,7 @@ public final class RazTranslator {
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
         connection.setRequestProperty("Content-Type", contentType);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) RAZ/1.0");
         for (int i = 0; i + 1 < headers.length; i += 2) {
             if (headers[i + 1] != null && !headers[i + 1].isEmpty()) {
                 connection.setRequestProperty(headers[i], headers[i + 1]);
@@ -2246,18 +2608,69 @@ public final class RazTranslator {
     }
 
     private static String google(String text, String source, String target) throws Exception {
-        String url = "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=" + encode(source)
-                + "&tl=" + encode(target) + "&q=" + encode(text);
-        org.json.JSONArray root = new org.json.JSONArray(get(url, null, null));
-        org.json.JSONArray sentences = root.getJSONArray(0);
-        StringBuilder translated = new StringBuilder();
-        for (int i = 0; i < sentences.length(); i++) {
-            org.json.JSONArray part = sentences.getJSONArray(i);
-            if (part.length() > 0 && !part.isNull(0)) {
-                translated.append(part.getString(0));
+        if (text == null) {
+            text = "";
+        }
+        if (text.length() > 3200) {
+            StringBuilder joined = new StringBuilder();
+            int start = 0;
+            while (start < text.length()) {
+                int end = Math.min(text.length(), start + 3200);
+                if (end < text.length()) {
+                    int cut = Math.max(text.lastIndexOf((char) 10, end), Math.max(text.lastIndexOf('.', end), text.lastIndexOf((char) 1548, end)));
+                    if (cut > start + 400) {
+                        end = cut + 1;
+                    }
+                }
+                if (joined.length() > 0) {
+                    joined.append((char) 10);
+                }
+                joined.append(googleShort(text.substring(start, end), source, target));
+                start = end;
+            }
+            return joined.toString();
+        }
+        return googleShort(text, source, target);
+    }
+
+    private static String googleShort(String text, String source, String target) throws Exception {
+        Exception lastError = null;
+        String[] hosts = new String[] {
+                "https://translate.googleapis.com",
+                "https://translate.google.com",
+                "https://clients5.google.com"
+        };
+        for (int attempt = 0; attempt < 6; attempt++) {
+            String host = hosts[attempt % hosts.length];
+            try {
+                String url = host + "/translate_a/single?client=gtx&dt=t&sl=" + encode(source)
+                        + "&tl=" + encode(target) + "&q=" + encode(text);
+                org.json.JSONArray root = new org.json.JSONArray(get(url, null, null));
+                org.json.JSONArray sentences = root.getJSONArray(0);
+                StringBuilder translated = new StringBuilder();
+                for (int i = 0; i < sentences.length(); i++) {
+                    org.json.JSONArray part = sentences.getJSONArray(i);
+                    if (part.length() > 0 && !part.isNull(0)) {
+                        translated.append(part.getString(0));
+                    }
+                }
+                String result = translated.toString();
+                if (result != null && !result.trim().isEmpty()) {
+                    return result;
+                }
+                lastError = new IllegalStateException("Empty translation");
+            } catch (Throwable error) {
+                lastError = error instanceof Exception ? (Exception) error : new Exception(error);
+            }
+            try {
+                Thread.sleep(350L * (attempt + 1));
+            } catch (InterruptedException ignored) {
             }
         }
-        return translated.toString();
+        if (lastError != null) {
+            throw lastError;
+        }
+        return "";
     }
 
     private static String bing(String text, String source, String target, String key) throws Exception {
@@ -3567,6 +3980,7 @@ import android.content.Context;
 import android.text.InputType;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -3597,12 +4011,29 @@ public final class RazAI {
         return RazConfig.getString("ai_api_key", "");
     }
 
+    private static String resolvedProvider() {
+        String provider = getProvider().trim().toLowerCase(java.util.Locale.ROOT);
+        String key = getApiKey().trim();
+        if (provider.isEmpty() || "openai".equals(provider) || "auto".equals(provider)) {
+            if (key.startsWith("AIza")) {
+                return "gemini";
+            }
+            if (key.startsWith("sk-or-")) {
+                return "openrouter";
+            }
+            if (key.startsWith("gsk_")) {
+                return "groq";
+            }
+        }
+        return provider.isEmpty() ? "openai" : provider;
+    }
+
     public static String getModel() {
         String model = RazConfig.getString("ai_model", "").trim();
         if (!model.isEmpty()) {
             return model;
         }
-        String provider = getProvider();
+        String provider = resolvedProvider();
         if ("gemini".equals(provider)) {
             return "gemini-2.5-flash";
         }
@@ -3626,7 +4057,7 @@ public final class RazAI {
             }
             return custom + "/chat/completions";
         }
-        String provider = getProvider();
+        String provider = resolvedProvider();
         if ("gemini".equals(provider)) {
             return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
         }
@@ -3637,6 +4068,154 @@ public final class RazAI {
             return "https://api.groq.com/openai/v1/chat/completions";
         }
         return "https://api.openai.com/v1/chat/completions";
+    }
+
+    private static String postJson(String url, String key, String payload, boolean geminiNative) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(180000);
+        connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty("Accept", "application/json");
+        connection.setRequestProperty("User-Agent", "RAZ/1.0 (Android)");
+        if (!geminiNative) {
+            connection.setRequestProperty("Authorization", "Bearer " + key);
+        }
+        if ("openrouter".equals(resolvedProvider())) {
+            connection.setRequestProperty("HTTP-Referer", "https://github.com/RM007-UI/RAZ-Messenger-Android");
+            connection.setRequestProperty("X-Title", "RAZ");
+        }
+        OutputStream output = connection.getOutputStream();
+        output.write(payload.getBytes("UTF-8"));
+        output.close();
+        int code = connection.getResponseCode();
+        InputStream stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        StringBuilder raw = new StringBuilder();
+        if (stream != null) {
+            BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                raw.append(line);
+                raw.append((char) 10);
+            }
+            reader.close();
+        }
+        connection.disconnect();
+        if (code >= 400) {
+            String message = raw.toString().trim();
+            try {
+                JSONObject errorJson = new JSONObject(message);
+                Object err = errorJson.opt("error");
+                if (err instanceof JSONObject) {
+                    message = ((JSONObject) err).optString("message", message);
+                } else if (err != null) {
+                    message = String.valueOf(err);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (message.length() > 300) {
+                message = message.substring(0, 300);
+            }
+            throw new IllegalStateException("HTTP " + code + ": " + message);
+        }
+        return raw.toString();
+    }
+
+    private static String executeRequest(JSONArray messages, String key) throws Exception {
+        String provider = resolvedProvider();
+        String custom = RazConfig.getString("ai_base_url", "").trim();
+        String model = getModel();
+        if ("gemini".equals(provider) && custom.isEmpty()) {
+            String cleanModel = model.startsWith("models/") ? model.substring(7) : model;
+            StringBuilder systemText = new StringBuilder();
+            JSONArray contents = new JSONArray();
+            for (int i = 0; i < messages.length(); i++) {
+                JSONObject msg = messages.optJSONObject(i);
+                if (msg == null) {
+                    continue;
+                }
+                String role = msg.optString("role", "user");
+                String text = msg.optString("content", "");
+                if ("system".equals(role)) {
+                    if (systemText.length() > 0) {
+                        systemText.append((char) 10);
+                    }
+                    systemText.append(text);
+                    continue;
+                }
+                JSONObject content = new JSONObject();
+                content.put("role", "assistant".equals(role) ? "model" : "user");
+                JSONArray parts = new JSONArray();
+                JSONObject part = new JSONObject();
+                part.put("text", text);
+                parts.put(part);
+                content.put("parts", parts);
+                contents.put(content);
+            }
+            JSONObject body = new JSONObject();
+            body.put("contents", contents);
+            if (systemText.length() > 0) {
+                JSONObject sysObj = new JSONObject();
+                JSONArray sysParts = new JSONArray();
+                JSONObject sysPart = new JSONObject();
+                sysPart.put("text", systemText.toString());
+                sysParts.put(sysPart);
+                sysObj.put("parts", sysParts);
+                body.put("system_instruction", sysObj);
+            }
+            JSONObject config = new JSONObject();
+            config.put("temperature", 0.7);
+            config.put("maxOutputTokens", 2048);
+            body.put("generationConfig", config);
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel
+                    + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8");
+            String raw = postJson(url, key, body.toString(), true);
+            JSONObject json = new JSONObject(raw);
+            JSONArray candidates = json.optJSONArray("candidates");
+            StringBuilder out = new StringBuilder();
+            if (candidates != null && candidates.length() > 0) {
+                JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+                JSONArray parts = content == null ? null : content.optJSONArray("parts");
+                if (parts != null) {
+                    for (int i = 0; i < parts.length(); i++) {
+                        JSONObject part = parts.optJSONObject(i);
+                        if (part != null) {
+                            out.append(part.optString("text", ""));
+                        }
+                    }
+                }
+            }
+            return out.toString().trim();
+        }
+        JSONObject body = new JSONObject();
+        body.put("model", model);
+        body.put("messages", messages);
+        body.put("temperature", 0.7);
+        String raw = postJson(getBaseUrl(), key, body.toString(), false);
+        JSONObject json = new JSONObject(raw);
+        String result = "";
+        JSONArray choices = json.optJSONArray("choices");
+        if (choices != null && choices.length() > 0) {
+            JSONObject message = choices.getJSONObject(0).optJSONObject("message");
+            if (message != null) {
+                Object content = message.opt("content");
+                if (content instanceof String) {
+                    result = ((String) content).trim();
+                } else if (content instanceof JSONArray) {
+                    StringBuilder builder = new StringBuilder();
+                    JSONArray parts = (JSONArray) content;
+                    for (int i = 0; i < parts.length(); i++) {
+                        Object part = parts.opt(i);
+                        if (part instanceof JSONObject) {
+                            builder.append(((JSONObject) part).optString("text", ""));
+                        }
+                    }
+                    result = builder.toString().trim();
+                }
+            }
+        }
+        return result;
     }
 
     public static void complete(final JSONArray messages, final Callback callback) {
@@ -3652,80 +4231,30 @@ public final class RazAI {
             String result = null;
             String error = null;
             try {
-                JSONObject body = new JSONObject();
-                body.put("model", getModel());
-                body.put("messages", messages);
-                HttpURLConnection connection = (HttpURLConnection) new URL(getBaseUrl()).openConnection();
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setConnectTimeout(20000);
-                connection.setReadTimeout(180000);
-                connection.setRequestProperty("Content-Type", "application/json");
-                connection.setRequestProperty("Authorization", "Bearer " + key.trim());
-                if ("openrouter".equals(getProvider())) {
-                    connection.setRequestProperty("HTTP-Referer", "https://github.com/RM007-UI/RAZ-Messenger-Android");
-                    connection.setRequestProperty("X-Title", "RAZ");
-                }
-                OutputStream output = connection.getOutputStream();
-                output.write(body.toString().getBytes("UTF-8"));
-                output.close();
-                int code = connection.getResponseCode();
-                InputStream stream = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
-                StringBuilder raw = new StringBuilder();
-                if (stream != null) {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        raw.append(line);
-                    }
-                    reader.close();
-                }
-                connection.disconnect();
-                if (code >= 400) {
-                    String message = raw.toString();
+                result = executeRequest(messages, key.trim());
+                if (result == null || result.isEmpty()) {
                     try {
-                        JSONObject errorJson = new JSONObject(message);
-                        Object err = errorJson.opt("error");
-                        if (err instanceof JSONObject) {
-                            message = ((JSONObject) err).optString("message", message);
-                        } else if (err != null) {
-                            message = String.valueOf(err);
-                        }
-                    } catch (Throwable ignored) {
+                        Thread.sleep(500);
+                        result = executeRequest(messages, key.trim());
+                    } catch (Throwable retryError) {
+                        error = retryError.getMessage() == null ? retryError.getClass().getSimpleName() : retryError.getMessage();
                     }
-                    if (message.length() > 300) {
-                        message = message.substring(0, 300);
-                    }
-                    error = "HTTP " + code + ": " + message;
-                } else {
-                    JSONObject json = new JSONObject(raw.toString());
-                    JSONArray choices = json.optJSONArray("choices");
-                    if (choices != null && choices.length() > 0) {
-                        JSONObject message = choices.getJSONObject(0).optJSONObject("message");
-                        if (message != null) {
-                            Object content = message.opt("content");
-                            if (content instanceof String) {
-                                result = ((String) content).trim();
-                            } else if (content instanceof JSONArray) {
-                                StringBuilder builder = new StringBuilder();
-                                JSONArray parts = (JSONArray) content;
-                                for (int i = 0; i < parts.length(); i++) {
-                                    Object part = parts.opt(i);
-                                    if (part instanceof JSONObject) {
-                                        builder.append(((JSONObject) part).optString("text", ""));
-                                    }
-                                }
-                                result = builder.toString().trim();
-                            }
-                        }
-                    }
-                    if (result == null || result.isEmpty()) {
-                        error = "The AI returned an empty response.";
-                    }
+                }
+                if (error == null && (result == null || result.isEmpty())) {
+                    error = "The AI returned an empty response.";
                 }
             } catch (Throwable throwable) {
-                error = throwable.getMessage() == null ? throwable.getClass().getSimpleName() : throwable.getMessage();
-                FileLog.e("RAZ AI request failed", throwable);
+                try {
+                    Thread.sleep(500);
+                    result = executeRequest(messages, key.trim());
+                    error = null;
+                } catch (Throwable retryError) {
+                    Throwable cause = retryError;
+                    error = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+                }
+                if (error != null) {
+                    FileLog.e("RAZ AI request failed", throwable);
+                }
             }
             final String finalResult = result;
             final String finalError = error;
@@ -3751,7 +4280,7 @@ public final class RazAI {
         provider.setText(getProvider());
         box.addView(provider);
         EditText key = new EditText(context);
-        key.setHint("API key (your own key)");
+        key.setHint("API key (Gemini, OpenAI, OpenRouter or Groq)");
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         key.setText(getApiKey());
         box.addView(key);
@@ -3763,7 +4292,9 @@ public final class RazAI {
         base.setHint("Base URL (optional, for custom OpenAI-compatible API)");
         base.setText(RazConfig.getString("ai_base_url", ""));
         box.addView(base);
-        new AlertDialog.Builder(context).setTitle("RAZ AI settings").setView(box)
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(box);
+        new AlertDialog.Builder(context).setTitle("RAZ AI settings").setView(scroll)
                 .setPositiveButton("Save", (dialog, which) -> {
                     String p = provider.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
                     if (p.isEmpty()) {
@@ -4135,6 +4666,7 @@ public final class RazLock {
 
     public static void setPin(String pin) {
         RazConfig.setString("lock_pin", pin == null ? "" : pin.trim());
+        unlocked.clear();
     }
 
     public static boolean checkPin(String pin) {
@@ -4157,9 +4689,7 @@ public final class RazLock {
         if (title != null && !title.isEmpty()) {
             RazConfig.setString("chat_title_" + dialogId, title);
         }
-        if (!locked) {
-            unlocked.remove(dialogId);
-        }
+        unlocked.remove(dialogId);
     }
 
     public static void setHidden(long dialogId, String title, boolean hidden) {
@@ -4178,6 +4708,14 @@ public final class RazLock {
 
     public static boolean needsUnlock(long dialogId) {
         return dialogId != 0 && isLocked(dialogId) && !unlocked.contains(dialogId);
+    }
+
+    public static boolean needsSettingsUnlock() {
+        return hasPin() && !unlocked.contains(0L);
+    }
+
+    public static void markSettingsUnlocked() {
+        unlocked.add(0L);
     }
 
     public static ArrayList<Long> markedDialogs(String prefix) {
@@ -4327,417 +4865,13 @@ public final class RazLock {
 }
 ''', encoding="utf-8")
 
-    (ui_dir / "RazAiActivity.java").write_text('''package org.telegram.ui;
+    (ui_dir / "RazAiOverlay.java").write_text(r'''package org.telegram.ui;
 
 import android.content.Context;
-import android.os.Bundle;
 import android.text.InputType;
 import android.util.TypedValue;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Switch;
-import android.widget.TextView;
-import android.widget.Toast;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.R;
-import org.telegram.messenger.RazAI;
-import org.telegram.messenger.RazConfig;
-import org.telegram.messenger.SendMessagesHelper;
-import org.telegram.messenger.UserConfig;
-import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.LayoutHelper;
-
-import java.util.ArrayList;
-
-public class RazAiActivity extends BaseFragment {
-    private long dialogId;
-    private JSONArray history = new JSONArray();
-    private TextView answerView;
-    private EditText input;
-    private LinearLayout suggestionsBox;
-    private TextView statusView;
-
-    public RazAiActivity() {
-    }
-
-    public RazAiActivity(Bundle args) {
-        super(args);
-    }
-
-    private String statusText() {
-        return "Provider: " + RazAI.getProvider() + " | Model: " + RazAI.getModel() + " | Allowed chats: " + RazAI.getAllowedChats().size();
-    }
-
-    private JSONArray buildRequest(String system, String userPrompt, boolean withHistory, JSONArray existingHistory) throws Exception {
-        JSONArray request = new JSONArray();
-        JSONObject sys = new JSONObject();
-        sys.put("role", "system");
-        sys.put("content", system);
-        request.put(sys);
-        if (withHistory) {
-            for (int i = 0; i < existingHistory.length(); i++) {
-                request.put(existingHistory.get(i));
-            }
-        }
-        JSONObject user = new JSONObject();
-        user.put("role", "user");
-        user.put("content", userPrompt);
-        request.put(user);
-        return request;
-    }
-
-    private String baseSystemPrompt(int account) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("You are RAZ AI, a helpful assistant inside the RAZ Telegram app. Answer clearly and briefly. ");
-        builder.append("Use the chat transcripts below only when they help. Never invent messages that are not in the transcripts.\\n");
-        String context = RazAI.allowedContext(account, 60);
-        if (!context.isEmpty()) {
-            builder.append("\\nChats the user allowed you to read:\\n").append(context);
-        }
-        return builder.toString();
-    }
-
-    private void ask(final String prompt) {
-        if (answerView == null) {
-            return;
-        }
-        final int account = currentAccount;
-        final JSONArray existing = new JSONArray();
-        for (int i = 0; i < history.length(); i++) {
-            try {
-                existing.put(history.get(i));
-            } catch (Throwable ignored) {
-            }
-        }
-        answerView.setText("Thinking...");
-        new Thread(() -> {
-            try {
-                JSONArray request = buildRequest(baseSystemPrompt(account), prompt, true, existing);
-                RazAI.complete(request, (text, error) -> {
-                    if (answerView == null) {
-                        return;
-                    }
-                    if (error != null || text == null) {
-                        answerView.setText("Error: " + (error == null ? "empty response" : error));
-                        return;
-                    }
-                    answerView.setText(text);
-                    try {
-                        JSONObject user = new JSONObject();
-                        user.put("role", "user");
-                        user.put("content", prompt);
-                        history.put(user);
-                        JSONObject assistant = new JSONObject();
-                        assistant.put("role", "assistant");
-                        assistant.put("content", text);
-                        history.put(assistant);
-                    } catch (Throwable ignored) {
-                    }
-                });
-            } catch (Throwable error) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (answerView != null) {
-                        answerView.setText("Error: " + error.getMessage());
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void summarize() {
-        if (dialogId == 0) {
-            if (answerView != null) {
-                answerView.setText("Open RAZ AI from a chat to summarize it.");
-            }
-            return;
-        }
-        if (!RazAI.isChatAllowed(dialogId)) {
-            if (answerView != null) {
-                answerView.setText("Enable AI access for this chat first (turn on the Allow switch above).");
-            }
-            return;
-        }
-        final int account = currentAccount;
-        answerView.setText("Reading chat...");
-        new Thread(() -> {
-            final String transcript = RazAI.chatHistory(account, dialogId, 150);
-            if (transcript.isEmpty()) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (answerView != null) {
-                        answerView.setText("No text messages found in this chat.");
-                    }
-                });
-                return;
-            }
-            try {
-                String prompt = "Summarize this chat: main topics, decisions, important facts and open questions.\\nChat: " + RazAI.chatTitle(account, dialogId) + "\\n" + transcript;
-                JSONArray request = buildRequest("You summarize Telegram chats accurately and briefly.", prompt, false, history);
-                RazAI.complete(request, (text, error) -> {
-                    if (answerView == null) {
-                        return;
-                    }
-                    answerView.setText(error != null || text == null ? "Error: " + (error == null ? "empty response" : error) : text);
-                });
-            } catch (Throwable error) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (answerView != null) {
-                        answerView.setText("Error: " + error.getMessage());
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void suggestReplies(final Context context) {
-        if (dialogId == 0) {
-            Toast.makeText(context, "Open RAZ AI from a chat to get reply suggestions", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!RazAI.isChatAllowed(dialogId)) {
-            Toast.makeText(context, "Enable AI access for this chat first", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final int account = currentAccount;
-        final long targetDialog = dialogId;
-        answerView.setText("Reading chat...");
-        new Thread(() -> {
-            final String transcript = RazAI.chatHistory(account, targetDialog, 30);
-            if (transcript.isEmpty()) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (answerView != null) {
-                        answerView.setText("No text messages found in this chat.");
-                    }
-                });
-                return;
-            }
-            try {
-                String prompt = "Here are the latest messages of a Telegram chat:\\n" + transcript + "\\nSuggest 3 short replies the user can send next. Return only the replies, one per line, without numbering.";
-                JSONArray request = buildRequest("You suggest short, natural chat replies.", prompt, false, history);
-                RazAI.complete(request, (text, error) -> {
-                    if (answerView == null) {
-                        return;
-                    }
-                    if (error != null || text == null) {
-                        answerView.setText("Error: " + (error == null ? "empty response" : error));
-                        return;
-                    }
-                    answerView.setText(text);
-                    suggestionsBox.removeAllViews();
-                    ArrayList<String> lines = new ArrayList<>();
-                    for (String line : text.split("\\n")) {
-                        String clean = line.trim();
-                        while (clean.startsWith("-") || clean.startsWith("*") || clean.startsWith("•")) {
-                            clean = clean.substring(1).trim();
-                        }
-                        if (clean.length() > 2 && Character.isDigit(clean.charAt(0)) && (clean.charAt(1) == '.' || clean.charAt(1) == ')')) {
-                            clean = clean.substring(2).trim();
-                        }
-                        if (!clean.isEmpty()) {
-                            lines.add(clean);
-                        }
-                        if (lines.size() >= 3) {
-                            break;
-                        }
-                    }
-                    for (int i = 0; i < lines.size(); i++) {
-                        final String reply = lines.get(i);
-                        Button send = new Button(context);
-                        send.setText(reply);
-                        send.setOnClickListener(v -> {
-                            try {
-                                SendMessagesHelper.getInstance(UserConfig.selectedAccount).sendMessage(SendMessagesHelper.SendMessageParams.of(reply, targetDialog));
-                                Toast.makeText(context, "Reply sent", Toast.LENGTH_SHORT).show();
-                            } catch (Throwable sendError) {
-                                Toast.makeText(context, "Send failed: " + sendError.getMessage(), Toast.LENGTH_LONG).show();
-                            }
-                        });
-                        suggestionsBox.addView(send, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                    }
-                });
-            } catch (Throwable error) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (answerView != null) {
-                        answerView.setText("Error: " + error.getMessage());
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void showApiSettings(final Context context) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int padding = AndroidUtilities.dp(16);
-        box.setPadding(padding, padding, padding, padding);
-        EditText provider = new EditText(context);
-        provider.setHint("Provider: openai, gemini, openrouter, groq, custom");
-        provider.setText(RazAI.getProvider());
-        box.addView(provider);
-        EditText key = new EditText(context);
-        key.setHint("API key (your own key)");
-        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        key.setText(RazAI.getApiKey());
-        box.addView(key);
-        EditText model = new EditText(context);
-        model.setHint("Model (optional, leave empty for default)");
-        model.setText(RazConfig.getString("ai_model", ""));
-        box.addView(model);
-        EditText base = new EditText(context);
-        base.setHint("Base URL (optional, for custom OpenAI-compatible API)");
-        base.setText(RazConfig.getString("ai_base_url", ""));
-        box.addView(base);
-        new android.app.AlertDialog.Builder(context).setTitle("RAZ AI settings").setView(box)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String p = provider.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-                    if (p.isEmpty()) {
-                        p = "openai";
-                    }
-                    RazConfig.setString("ai_provider", p);
-                    RazConfig.setString("ai_api_key", key.getText().toString().trim());
-                    RazConfig.setString("ai_model", model.getText().toString().trim());
-                    RazConfig.setString("ai_base_url", base.getText().toString().trim());
-                    if (statusView != null) {
-                        statusView.setText(statusText());
-                    }
-                    Toast.makeText(context, "AI settings saved", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    @Override
-    public View createView(Context context) {
-        if (getArguments() != null) {
-            dialogId = getArguments().getLong("dialog_id", 0);
-        }
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(dialogId != 0 ? "RAZ AI: " + RazAI.chatTitle(currentAccount, dialogId) : "RAZ AI");
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override
-            public void onItemClick(int id) {
-                if (id == -1) {
-                    finishFragment();
-                }
-            }
-        });
-
-        LinearLayout root = new LinearLayout(context);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-        int padding = AndroidUtilities.dp(12);
-        root.setPadding(padding, padding, padding, padding);
-
-        statusView = new TextView(context);
-        statusView.setText(statusText());
-        statusView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        root.addView(statusView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        Button apiSettings = new Button(context);
-        apiSettings.setText("AI API settings (provider, key, model)");
-        apiSettings.setOnClickListener(v -> showApiSettings(context));
-        root.addView(apiSettings, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        if (dialogId != 0) {
-            LinearLayout allowRow = new LinearLayout(context);
-            allowRow.setOrientation(LinearLayout.HORIZONTAL);
-            TextView allowLabel = new TextView(context);
-            allowLabel.setText("Allow AI to read this chat");
-            allowLabel.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            allowRow.addView(allowLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            Switch allow = new Switch(context);
-            allow.setChecked(RazAI.isChatAllowed(dialogId));
-            allow.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                RazAI.setChatAllowed(dialogId, isChecked);
-                if (statusView != null) {
-                    statusView.setText(statusText());
-                }
-            });
-            allowRow.addView(allow);
-            root.addView(allowRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            TextView note = new TextView(context);
-            note.setText("The AI can read only chats you allow. Enable this chat to use it for summaries, replies and advice.");
-            note.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-            note.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-            root.addView(note, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            LinearLayout actions = new LinearLayout(context);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            Button summarize = new Button(context);
-            summarize.setText("Summarize");
-            summarize.setOnClickListener(v -> summarize());
-            actions.addView(summarize, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            Button suggest = new Button(context);
-            suggest.setText("Suggest replies");
-            suggest.setOnClickListener(v -> suggestReplies(context));
-            actions.addView(suggest, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            Button clear = new Button(context);
-            clear.setText("Clear");
-            clear.setOnClickListener(v -> {
-                history = new JSONArray();
-                suggestionsBox.removeAllViews();
-                if (answerView != null) {
-                    answerView.setText("Conversation cleared. Ask anything about your allowed chats.");
-                }
-            });
-            actions.addView(clear, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            root.addView(actions, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        }
-
-        suggestionsBox = new LinearLayout(context);
-        suggestionsBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(suggestionsBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        ScrollView scrollView = new ScrollView(context);
-        answerView = new TextView(context);
-        answerView.setText("Ask RAZ AI anything, or use Summarize and Suggest replies in an allowed chat.");
-        answerView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-        answerView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        answerView.setPadding(padding, padding, padding, padding);
-        scrollView.addView(answerView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        root.addView(scrollView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout inputRow = new LinearLayout(context);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        input = new EditText(context);
-        input.setHint("Message RAZ AI...");
-        inputRow.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button send = new Button(context);
-        send.setText("Send");
-        send.setOnClickListener(v -> {
-            final String prompt = input.getText().toString().trim();
-            if (prompt.isEmpty()) {
-                return;
-            }
-            input.setText("");
-            ask(prompt);
-        });
-        inputRow.addView(send);
-        root.addView(inputRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        fragmentView = root;
-        return fragmentView;
-    }
-}
-''', encoding="utf-8")
-
-    (ui_dir / "RazAiOverlay.java").write_text('''package org.telegram.ui;
-
-import android.app.AlertDialog;
-import android.content.Context;
-import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -4750,10 +4884,12 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.RazAI;
 import org.telegram.messenger.RazAIMemory;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.RazGlassDrawable;
 
 import java.util.ArrayList;
 import java.util.Locale;
 
+/** Inline live AI assistant panel shown above the message input box. */
 public class RazAiOverlay {
     private static final String NL = new String(new char[]{(char) 10});
 
@@ -4770,201 +4906,288 @@ public class RazAiOverlay {
         if (context == null || dialogId == 0 || source == null) {
             return;
         }
-        int pad = AndroidUtilities.dp(14);
-        final LinearLayout root = new LinearLayout(context);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
-
-        LinearLayout header = new LinearLayout(context);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(context);
-        title.setText("✦ RAZ AI");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView api = new TextView(context);
-        api.setText("API key");
-        api.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        api.setTextColor(0xFF2AABEE);
-        api.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4));
-        header.addView(api);
-        root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        TextView subtitle = new TextView(context);
-        subtitle.setText("Live assistant for this chat only. It sees the current messages and keeps a private memory for this chat.");
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
-        subtitle.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-        root.addView(subtitle, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        final LinearLayout suggestionsBox = new LinearLayout(context);
-        suggestionsBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(suggestionsBox, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        ScrollView scroll = new ScrollView(context);
-        final TextView answerView = new TextView(context);
-        answerView.setText("Reading this chat...");
-        answerView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        answerView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        answerView.setPadding(0, AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8));
-        scroll.addView(answerView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(210)));
-
-        LinearLayout inputRow = new LinearLayout(context);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        final EditText input = new EditText(context);
-        input.setHint("Ask or get advice about this chat...");
-        input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        inputRow.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button send = new Button(context);
-        send.setText("Ask");
-        inputRow.addView(send);
-        root.addView(inputRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog dialog = new AlertDialog.Builder(context)
-                .setView(root)
+        final Panel panel = new Panel(context, account, dialogId, source, null);
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(context)
+                .setView(panel)
                 .setNegativeButton("Close", null)
                 .create();
-        api.setOnClickListener(v -> RazAI.showApiSettings(context, null));
-        send.setOnClickListener(v -> {
-            final String prompt = input.getText().toString().trim();
-            if (prompt.isEmpty()) {
+        panel.setOnClose(() -> dialog.dismiss());
+        dialog.show();
+        panel.open();
+    }
+
+    public static class Panel extends LinearLayout {
+        private final Context context;
+        private final int account;
+        private final long dialogId;
+        private final Source source;
+        private final TextView answerView;
+        private final TextView statusView;
+        private final LinearLayout suggestionsBox;
+        private final EditText input;
+        private final Button sendButton;
+        private Runnable onClose;
+        private boolean started;
+        private boolean busy;
+
+        public Panel(Context context, int account, long dialogId, Source source, Runnable onClose) {
+            super(context);
+            this.context = context;
+            this.account = account;
+            this.dialogId = dialogId;
+            this.source = source;
+            this.onClose = onClose;
+            setOrientation(VERTICAL);
+            setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(10), AndroidUtilities.dp(14), AndroidUtilities.dp(12));
+            setBackground(new RazGlassDrawable(AndroidUtilities.dp(24), AndroidUtilities.dp(1)));
+            setClipToOutline(true);
+            setElevation(AndroidUtilities.dp(6));
+
+            LinearLayout header = new LinearLayout(context);
+            header.setOrientation(HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(context);
+            title.setText("✦ RAZ AI");
+            title.setTypeface(AndroidUtilities.bold());
+            title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            header.addView(title, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            TextView api = new TextView(context);
+            api.setText("API key");
+            api.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+            api.setTextColor(Theme.getColor(Theme.key_chat_addContact));
+            api.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(4), AndroidUtilities.dp(8), AndroidUtilities.dp(4));
+            api.setOnClickListener(v -> RazAI.showApiSettings(context, this::refreshLabels));
+            header.addView(api);
+            TextView close = new TextView(context);
+            close.setText("✕");
+            close.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            close.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            close.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(4), AndroidUtilities.dp(4), AndroidUtilities.dp(4));
+            close.setOnClickListener(v -> {
+                if (onClose != null) {
+                    onClose.run();
+                } else {
+                    setVisibility(GONE);
+                }
+            });
+            header.addView(close);
+            addView(header, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            statusView = new TextView(context);
+            statusView.setText("Live · " + RazAI.getProvider() + " · " + RazAI.getModel());
+            statusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f);
+            statusView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            addView(statusView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            ScrollView scroll = new ScrollView(context);
+            scroll.setVerticalScrollBarEnabled(true);
+            answerView = new TextView(context);
+            answerView.setText("Reading the latest messages of this chat...");
+            answerView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+            answerView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            answerView.setLineSpacing(AndroidUtilities.dp(2), 1f);
+            answerView.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(6));
+            answerView.setTextIsSelectable(true);
+            scroll.addView(answerView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, AndroidUtilities.dp(138)));
+
+            suggestionsBox = new LinearLayout(context);
+            suggestionsBox.setOrientation(VERTICAL);
+            addView(suggestionsBox, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            LinearLayout inputRow = new LinearLayout(context);
+            inputRow.setOrientation(HORIZONTAL);
+            inputRow.setGravity(Gravity.CENTER_VERTICAL);
+            input = new EditText(context);
+            input.setHint("Ask about this chat...");
+            input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            input.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            input.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            input.setMaxLines(3);
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            inputRow.addView(input, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            sendButton = new Button(context);
+            sendButton.setAllCaps(false);
+            sendButton.setText("Send");
+            sendButton.setOnClickListener(v -> {
+                final String prompt = input.getText().toString().trim();
+                if (prompt.isEmpty()) {
+                    ask(null, true);
+                } else {
+                    input.setText("");
+                    ask(prompt, false);
+                }
+            });
+            inputRow.addView(sendButton, new LayoutParams(LayoutParams.WRAP_CONTENT, AndroidUtilities.dp(40)));
+            addView(inputRow, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        }
+
+        public void setOnClose(Runnable onClose) {
+            this.onClose = onClose;
+        }
+
+        public void open() {
+            if (started) {
+                if (!busy) {
+                    ask(null, true);
+                }
                 return;
             }
-            input.setText("");
-            ask(context, account, dialogId, source, suggestionsBox, answerView, dialog, prompt, false);
-        });
+            started = true;
+            ask(null, true);
+        }
 
-        dialog.show();
-        try {
-            String draft = source.draft();
-            ask(context, account, dialogId, source, suggestionsBox, answerView, dialog, draft == null ? "" : draft.trim(), true);
-        } catch (Throwable error) {
-            answerView.setText("Could not read this chat.");
+        public void refreshLabels() {
+            statusView.setText("Live · " + RazAI.getProvider() + " · " + RazAI.getModel());
         }
-    }
 
-    private static void ask(final Context context, final int account, final long dialogId, final Source source,
-                            final LinearLayout suggestionsBox, final TextView answerView, final AlertDialog dialog,
-                            final String promptOrDraft, final boolean auto) {
-        final String transcript;
-        try {
-            String live = source.liveTranscript();
-            transcript = live == null ? "" : live;
-        } catch (Throwable error) {
-            answerView.setText("Error: could not read the live chat.");
-            return;
-        }
-        suggestionsBox.removeAllViews();
-        answerView.setText("Thinking...");
-        final String memory = RazAIMemory.context(dialogId);
-        final String chatTitle = RazAI.chatTitle(account, dialogId);
-        final String finalPrompt;
-        if (auto) {
-            finalPrompt = "The user opened the assistant while writing in this chat."
-                    + (promptOrDraft.isEmpty() ? "" : (" Draft in the input box: " + promptOrDraft)) + NL
-                    + "Look at the latest live messages. Tell the user briefly what is happening and what they should do next, and suggest up to 3 short replies.";
-        } else {
-            finalPrompt = promptOrDraft;
-        }
-        new Thread(() -> {
-            try {
-                if (!transcript.isEmpty()) {
-                    ArrayList<String> lines = new ArrayList<>();
-                    for (String line : transcript.split(NL)) {
-                        if (line != null && !line.trim().isEmpty()) {
-                            lines.add(line.trim());
-                        }
-                    }
-                    RazAIMemory.appendRecent(dialogId, lines);
-                }
-                StringBuilder system = new StringBuilder();
-                system.append("You are RAZ AI, a live assistant inside the RAZ Telegram app, embedded in the chat ");
-                system.append(chatTitle).append(". ");
-                system.append("You can read the live messages of the current chat right now and you keep a private memory for this chat only. Never use or mention other chats. ");
-                system.append("Answer briefly and clearly. When you suggest messages the user can send, put each suggestion on its own line exactly as: REPLY: <text> ");
-                system.append("If you learn durable useful facts about this chat or its people, add up to 2 lines at the end as: MEMORY: <fact>. ");
-                system.append("Do not invent messages that are not in the live chat or in the memory.").append(NL);
-                system.append(NL).append("[Memory of this chat]").append(NL).append(memory == null || memory.isEmpty() ? "(empty)" : memory).append(NL);
-                system.append(NL).append("[Live messages from this chat, newest last]").append(NL).append(transcript.isEmpty() ? "(no text messages)" : transcript);
-                JSONArray request = new JSONArray();
-                JSONObject sys = new JSONObject();
-                sys.put("role", "system");
-                sys.put("content", system.toString());
-                request.put(sys);
-                JSONObject user = new JSONObject();
-                user.put("role", "user");
-                user.put("content", finalPrompt);
-                request.put(user);
-                RazAI.complete(request, (text, error) -> {
-                    if (error != null || text == null) {
-                        answerView.setText("Error: " + (error == null ? "empty response" : error));
-                        return;
-                    }
-                    RazAIMemory.addTurn(dialogId, "user", finalPrompt);
-                    RazAIMemory.addTurn(dialogId, "assistant", text);
-                    ArrayList<String> replies = new ArrayList<>();
-                    StringBuilder shown = new StringBuilder();
-                    for (String rawLine : text.split(NL)) {
-                        String line = rawLine.trim();
-                        String upper = line.toUpperCase(Locale.ROOT);
-                        if (upper.startsWith("MEMORY:")) {
-                            String note = line.substring(7).trim();
-                            if (!note.isEmpty()) {
-                                RazAIMemory.addNote(dialogId, note);
-                            }
-                            continue;
-                        }
-                        if (upper.startsWith("REPLY:")) {
-                            String reply = cleanReply(line.substring(6).trim());
-                            if (!reply.isEmpty() && !replies.contains(reply)) {
-                                replies.add(reply);
-                            }
-                            continue;
-                        }
-                        shown.append(rawLine).append(NL);
-                    }
-                    String visible = shown.toString().trim();
-                    if (visible.isEmpty()) {
-                        visible = replies.isEmpty() ? "Done." : "Suggested replies:";
-                    }
-                    answerView.setText(visible);
-                    suggestionsBox.removeAllViews();
-                    for (int i = 0; i < replies.size() && i < 4; i++) {
-                        final String reply = replies.get(i);
-                        Button button = new Button(context);
-                        button.setText(reply);
-                        button.setAllCaps(false);
-                        button.setOnClickListener(v -> {
-                            try {
-                                source.useText(reply);
-                            } catch (Throwable ignored) {
-                            }
-                            dialog.dismiss();
-                        });
-                        suggestionsBox.addView(button, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                    }
-                });
-            } catch (Throwable error) {
-                AndroidUtilities.runOnUIThread(() -> answerView.setText("Error: " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage())));
+        private void ask(final String typedPrompt, final boolean auto) {
+            if (busy) {
+                return;
             }
-        }).start();
-    }
+            if (!RazAI.hasApiKey()) {
+                answerView.setText("Add your AI API key to start. It is stored only on this device.");
+                RazAI.showApiSettings(context, () -> {
+                    refreshLabels();
+                    started = true;
+                    ask(null, true);
+                });
+                return;
+            }
+            final String transcript;
+            try {
+                String live = source.liveTranscript();
+                transcript = live == null ? "" : live;
+            } catch (Throwable error) {
+                answerView.setText("Could not read this chat.");
+                return;
+            }
+            busy = true;
+            sendButton.setEnabled(false);
+            suggestionsBox.removeAllViews();
+            answerView.setText("Thinking...");
+            final String memory = RazAIMemory.context(dialogId);
+            final String chatTitle = RazAI.chatTitle(account, dialogId);
+            final String draft = source.draft() == null ? "" : source.draft().trim();
+            final String finalPrompt;
+            if (auto) {
+                StringBuilder p = new StringBuilder();
+                p.append("Look at the latest live messages of this chat and tell the user briefly what is happening and what they should do next.");
+                if (!draft.isEmpty()) {
+                    p.append(" Draft in the message box: ").append(draft);
+                }
+                p.append(" Suggest up to 3 short replies. Answer in the language of the chat.");
+                finalPrompt = p.toString();
+            } else {
+                finalPrompt = typedPrompt == null ? "" : typedPrompt;
+            }
+            new Thread(() -> {
+                try {
+                    if (!transcript.isEmpty()) {
+                        ArrayList<String> lines = new ArrayList<>();
+                        for (String line : transcript.split(NL)) {
+                            if (line != null && !line.trim().isEmpty()) {
+                                lines.add(line.trim());
+                            }
+                        }
+                        RazAIMemory.appendRecent(dialogId, lines);
+                    }
+                    StringBuilder system = new StringBuilder();
+                    system.append("You are RAZ AI, a live assistant inside the RAZ Telegram app, embedded above the message box of the chat ").append(chatTitle).append(". ");
+                    system.append("You see the live messages of the current chat only and keep a private memory for this chat only. Never use other chats. ");
+                    system.append("Reply briefly and clearly in the language of the chat. For reply suggestions, put each suggestion on its own line exactly as: REPLY: <text>. ");
+                    system.append("If you learn a durable fact about this chat or its people, add up to 2 lines at the end as: MEMORY: <fact>. ");
+                    system.append("Do not invent messages.").append(NL);
+                    system.append(NL).append("[Memory of this chat]").append(NL).append(memory == null || memory.isEmpty() ? "(empty)" : memory).append(NL);
+                    system.append(NL).append("[Live messages of this chat, newest last]").append(NL).append(transcript.isEmpty() ? "(no text messages)" : transcript);
+                    JSONArray request = new JSONArray();
+                    JSONObject sys = new JSONObject();
+                    sys.put("role", "system");
+                    sys.put("content", system.toString());
+                    request.put(sys);
+                    JSONObject user = new JSONObject();
+                    user.put("role", "user");
+                    user.put("content", finalPrompt);
+                    request.put(user);
+                    RazAI.complete(request, (text, error) -> {
+                        busy = false;
+                        sendButton.setEnabled(true);
+                        if (error != null || text == null) {
+                            answerView.setText("Error: " + (error == null ? "empty response" : error) + NL + "Tap API key to check your key, provider and model.");
+                            return;
+                        }
+                        RazAIMemory.addTurn(dialogId, "user", finalPrompt);
+                        RazAIMemory.addTurn(dialogId, "assistant", text);
+                        ArrayList<String> replies = new ArrayList<>();
+                        StringBuilder shown = new StringBuilder();
+                        for (String rawLine : text.split(NL)) {
+                            String line = rawLine.trim();
+                            String upper = line.toUpperCase(Locale.ROOT);
+                            if (upper.startsWith("MEMORY:")) {
+                                String note = line.substring(7).trim();
+                                if (!note.isEmpty()) {
+                                    RazAIMemory.addNote(dialogId, note);
+                                }
+                                continue;
+                            }
+                            if (upper.startsWith("REPLY:")) {
+                                String reply = cleanReply(line.substring(6).trim());
+                                if (!reply.isEmpty() && !replies.contains(reply)) {
+                                    replies.add(reply);
+                                }
+                                continue;
+                            }
+                            if (!line.isEmpty()) {
+                                shown.append(rawLine).append(NL);
+                            }
+                        }
+                        String visible = shown.toString().trim();
+                        if (visible.isEmpty()) {
+                            visible = replies.isEmpty() ? "Done." : "Suggested replies:";
+                        }
+                        answerView.setText(visible);
+                        suggestionsBox.removeAllViews();
+                        for (int i = 0; i < replies.size() && i < 4; i++) {
+                            final String reply = replies.get(i);
+                            Button button = new Button(context);
+                            button.setAllCaps(false);
+                            button.setText(reply);
+                            button.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
+                            button.setOnClickListener(v -> {
+                                try {
+                                    source.useText(reply);
+                                } catch (Throwable ignored) {
+                                }
+                            });
+                            suggestionsBox.addView(button, new LayoutParams(LayoutParams.MATCH_PARENT, AndroidUtilities.dp(38)));
+                        }
+                    });
+                } catch (Throwable error) {
+                    busy = false;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        sendButton.setEnabled(true);
+                        answerView.setText("Error: " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+                    });
+                }
+            }).start();
+        }
 
-    private static String cleanReply(String reply) {
-        String result = reply == null ? "" : reply.trim();
-        while (result.startsWith("-") || result.startsWith("*") || result.startsWith("•")) {
-            result = result.substring(1).trim();
+        private static String cleanReply(String reply) {
+            String result = reply == null ? "" : reply.trim();
+            while (result.startsWith("-") || result.startsWith("*") || result.startsWith("•")) {
+                result = result.substring(1).trim();
+            }
+            if (result.length() > 2 && Character.isDigit(result.charAt(0)) && (result.charAt(1) == '.' || result.charAt(1) == ')')) {
+                result = result.substring(2).trim();
+            }
+            char doubleQuote = (char) 34;
+            char singleQuote = (char) 39;
+            if (result.length() >= 2 && ((result.charAt(0) == doubleQuote && result.charAt(result.length() - 1) == doubleQuote) || (result.charAt(0) == singleQuote && result.charAt(result.length() - 1) == singleQuote))) {
+                result = result.substring(1, result.length() - 1).trim();
+            }
+            return result;
         }
-        if (result.length() > 2 && Character.isDigit(result.charAt(0)) && (result.charAt(1) == '.' || result.charAt(1) == ')')) {
-            result = result.substring(2).trim();
-        }
-        char doubleQuote = (char) 34;
-        char singleQuote = (char) 39;
-        if (result.length() >= 2 && ((result.charAt(0) == doubleQuote && result.charAt(result.length() - 1) == doubleQuote) || (result.charAt(0) == singleQuote && result.charAt(result.length() - 1) == singleQuote))) {
-            result = result.substring(1, result.length() - 1).trim();
-        }
-        return result;
     }
 }
 ''', encoding="utf-8")
@@ -5130,6 +5353,42 @@ public class RazLockActivity extends BaseFragment {
         '        aiButton.setText("RAZ AI assistant API settings (your own key and model)");\n'
         '        aiButton.setOnClickListener(v -> org.telegram.messenger.RazAI.showApiSettings(context, null));\n'
         '        list.addView(aiButton);\n'
+        '        Button videoQuality = new Button(context);\n'
+        '        final Runnable razVideoLabel = () -> {\n'
+        '            String label;\n'
+        '            try {\n'
+        '                label = org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get().getSize() + "p · " + org.telegram.utils.settings.SharedSettings.roundVideoFrameRate.get().getValue() + "fps";\n'
+        '            } catch (Throwable error) {\n'
+        '                label = "480p · 30fps";\n'
+        '            }\n'
+        '            videoQuality.setText("Video message quality: " + label + " (tap to switch 480/1080/4K)");\n'
+        '        };\n'
+        '        razVideoLabel.run();\n'
+        '        videoQuality.setOnClickListener(v -> {\n'
+        '            try {\n'
+        '                org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution current = org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.get();\n'
+        '                org.telegram.utils.settings.SharedSettings.roundVideoCamera2Enabled.set(true);\n'
+        '                org.telegram.utils.settings.SharedSettings.roundVideoCameraResolution.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.CameraResolution.HIGH);\n'
+        '                if (current == org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P480 || current == org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P360) {\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P1080);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoFrameRate.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.FrameRate.FPS_60);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoVideoBitrate.set(8000000);\n'
+        '                } else if (current == org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P1080) {\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P2160);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoFrameRate.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.FrameRate.FPS_30);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoVideoBitrate.set(28000000);\n'
+        '                } else {\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoOutputResolution.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.OutputResolution.P480);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoFrameRate.set(org.telegram.utils.camera.roundvideo.RoundVideoSession.FrameRate.FPS_30);\n'
+        '                    org.telegram.utils.settings.SharedSettings.roundVideoVideoBitrate.set(1200000);\n'
+        '                }\n'
+        '                Toast.makeText(context, "Video message quality saved. New recordings use it.", Toast.LENGTH_SHORT).show();\n'
+        '            } catch (Throwable error) {\n'
+        '                Toast.makeText(context, "Video quality error: " + error.getMessage(), Toast.LENGTH_LONG).show();\n'
+        '            }\n'
+        '            razVideoLabel.run();\n'
+        '        });\n'
+        '        list.addView(videoQuality);\n'
         '        Button pinButton = new Button(context);\n'
         '        pinButton.setText(RazConfig.getString("lock_pin", "").isEmpty() ? "Set chat lock PIN (fingerprint also works if enrolled)" : "Change or clear chat lock PIN (fingerprint also works)");\n'
         '        pinButton.setOnClickListener(v -> {\n'
@@ -5138,7 +5397,7 @@ public class RazLockActivity extends BaseFragment {
         '            pinInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);\n'
         '            pinInput.setText(RazConfig.getString("lock_pin", ""));\n'
         '            new android.app.AlertDialog.Builder(context).setTitle("Chat lock PIN").setView(pinInput)\n'
-        '                .setPositiveButton("Save", (d, w) -> { String pin = pinInput.getText().toString().trim(); if (!pin.isEmpty() && pin.length() < 4) { Toast.makeText(context, "PIN must be at least 4 digits", Toast.LENGTH_SHORT).show(); return; } RazConfig.setString("lock_pin", pin); pinButton.setText(pin.isEmpty() ? "Set chat lock PIN (fingerprint also works if enrolled)" : "Change or clear chat lock PIN (fingerprint also works)"); Toast.makeText(context, pin.isEmpty() ? "Lock PIN cleared" : "Lock PIN saved", Toast.LENGTH_SHORT).show(); })\n'
+        '                .setPositiveButton("Save", (d, w) -> { String pin = pinInput.getText().toString().trim(); if (!pin.isEmpty() && pin.length() < 4) { Toast.makeText(context, "PIN must be at least 4 digits", Toast.LENGTH_SHORT).show(); return; } org.telegram.messenger.RazLock.setPin(pin); pinButton.setText(pin.isEmpty() ? "Set chat lock PIN (fingerprint also works if enrolled)" : "Change or clear chat lock PIN (fingerprint also works)"); Toast.makeText(context, pin.isEmpty() ? "Lock PIN cleared" : "Lock PIN saved", Toast.LENGTH_SHORT).show(); })\n'
         '                .setNegativeButton("Cancel", null).show();\n'
         '        });\n'
         '        list.addView(pinButton);\n'
@@ -5663,96 +5922,186 @@ public class RazLockActivity extends BaseFragment {
         "ChatActivity lock check",
     )
     chat = one(
+        r'    public MessagePreviewParams messagePreviewParams;\n',
+        '    public MessagePreviewParams messagePreviewParams;\n'
+        '    private org.telegram.ui.RazAiOverlay.Panel razAiInlinePanel;\n'
+        '    private TextView razAiBubble;\n'
+        '    private int razAiBubbleClicks;\n'
+        '    private boolean razAiBubbleLeft;\n',
+        chat,
+        "ChatActivity AI inline fields",
+    )
+    chat = one(
         r'    public static ChatActivity of\(long dialogId\) \{\n',
+        '    private void razPlayAiBubble(View view) {\n'
+        '        if (view == null) {\n'
+        '            return;\n'
+        '        }\n'
+        '        android.animation.ObjectAnimator sx = android.animation.ObjectAnimator.ofFloat(view, View.SCALE_X, 1f, 1.38f, 0.9f, 1.06f, 1f).setDuration(560);\n'
+        '        sx.setInterpolator(new android.view.animation.OvershootInterpolator(1.4f));\n'
+        '        sx.start();\n'
+        '        android.animation.ObjectAnimator sy = android.animation.ObjectAnimator.ofFloat(view, View.SCALE_Y, 1f, 1.38f, 0.9f, 1.06f, 1f).setDuration(560);\n'
+        '        sy.setInterpolator(new android.view.animation.OvershootInterpolator(1.4f));\n'
+        '        sy.start();\n'
+        '    }\n'
+        '    private void razUpdateAiLayout() {\n'
+        '        try {\n'
+        '            if (contentView == null || chatActivityEnterView == null) {\n'
+        '                return;\n'
+        '            }\n'
+        '            int[] enterLoc = new int[2];\n'
+        '            int[] contentLoc = new int[2];\n'
+        '            chatActivityEnterView.getLocationInWindow(enterLoc);\n'
+        '            contentView.getLocationInWindow(contentLoc);\n'
+        '            int margin = contentView.getHeight() - (enterLoc[1] - contentLoc[1]) + AndroidUtilities.dp(6);\n'
+        '            if (margin < AndroidUtilities.dp(56) || margin > contentView.getHeight()) {\n'
+        '                margin = AndroidUtilities.dp(72);\n'
+        '            }\n'
+        '            if (razAiBubble != null) {\n'
+        '                ViewGroup.LayoutParams lp = razAiBubble.getLayoutParams();\n'
+        '                if (lp instanceof FrameLayout.LayoutParams && ((FrameLayout.LayoutParams) lp).bottomMargin != margin) {\n'
+        '                    ((FrameLayout.LayoutParams) lp).bottomMargin = margin;\n'
+        '                    razAiBubble.setLayoutParams(lp);\n'
+        '                }\n'
+        '            }\n'
+        '            if (razAiInlinePanel != null) {\n'
+        '                ViewGroup.LayoutParams lp2 = razAiInlinePanel.getLayoutParams();\n'
+        '                int panelMargin = margin + AndroidUtilities.dp(2);\n'
+        '                if (lp2 instanceof FrameLayout.LayoutParams && ((FrameLayout.LayoutParams) lp2).bottomMargin != panelMargin) {\n'
+        '                    ((FrameLayout.LayoutParams) lp2).bottomMargin = panelMargin;\n'
+        '                    razAiInlinePanel.setLayoutParams(lp2);\n'
+        '                }\n'
+        '            }\n'
+        '        } catch (Throwable ignored) {\n'
+        '        }\n'
+        '    }\n'
+        '    private void razHandleAiBubbleClick() {\n'
+        '        if (razAiBubble == null || contentView == null) {\n'
+        '            return;\n'
+        '        }\n'
+        '        razPlayAiBubble(razAiBubble);\n'
+        '        razAiBubbleClicks++;\n'
+        '        if (razAiBubbleClicks % 3 != 0) {\n'
+        '            razAiBubbleLeft = !razAiBubbleLeft;\n'
+        '            float travel = Math.max(0f, contentView.getWidth() - razAiBubble.getWidth() - AndroidUtilities.dp(32));\n'
+        '            float target = razAiBubbleLeft ? -travel : 0f;\n'
+        '            android.animation.ObjectAnimator move = android.animation.ObjectAnimator.ofFloat(razAiBubble, View.TRANSLATION_X, razAiBubble.getTranslationX(), target).setDuration(420);\n'
+        '            move.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));\n'
+        '            move.start();\n'
+        '            return;\n'
+        '        }\n'
+        '        razAiBubbleClicks = 0;\n'
+        '        razAiBubbleLeft = false;\n'
+        '        android.animation.ObjectAnimator back = android.animation.ObjectAnimator.ofFloat(razAiBubble, View.TRANSLATION_X, razAiBubble.getTranslationX(), 0f).setDuration(260);\n'
+        '        back.start();\n'
+        '        razOpenAiAssistant();\n'
+        '    }\n'
         '    private void razOpenAiAssistant() {\n'
-        '        if (getParentActivity() == null) {\n'
+        '        if (getParentActivity() == null || contentView == null) {\n'
         '            return;\n'
         '        }\n'
-        '        if (!org.telegram.messenger.RazAI.hasApiKey()) {\n'
-        '            org.telegram.messenger.RazAI.showApiSettings(getParentActivity(), null);\n'
+        '        if (razAiInlinePanel == null) {\n'
+        '            razAiInlinePanel = new org.telegram.ui.RazAiOverlay.Panel(getParentActivity(), currentAccount, dialog_id, new org.telegram.ui.RazAiOverlay.Source() {\n'
+        '                @Override\n'
+        '                public String liveTranscript() {\n'
+        '                    try {\n'
+        '                        if (chatAdapter != null && chatAdapter.getMessages() != null && !chatAdapter.getMessages().isEmpty()) {\n'
+        '                            String live = org.telegram.messenger.RazAI.transcriptFromMessages(currentAccount, chatAdapter.getMessages(), 60);\n'
+        '                            if (!live.isEmpty()) {\n'
+        '                                return live;\n'
+        '                            }\n'
+        '                        }\n'
+        '                    } catch (Throwable ignored) {\n'
+        '                    }\n'
+        '                    return org.telegram.messenger.RazAI.chatHistory(currentAccount, dialog_id, 60);\n'
+        '                }\n'
+        '                @Override\n'
+        '                public String draft() {\n'
+        '                    try {\n'
+        '                        if (chatActivityEnterView != null) {\n'
+        '                            CharSequence text = chatActivityEnterView.getFieldText();\n'
+        '                            if (text != null) {\n'
+        '                                return text.toString();\n'
+        '                            }\n'
+        '                        }\n'
+        '                    } catch (Throwable ignored) {\n'
+        '                    }\n'
+        '                    return "";\n'
+        '                }\n'
+        '                @Override\n'
+        '                public void useText(String text) {\n'
+        '                    try {\n'
+        '                        if (chatActivityEnterView != null && text != null) {\n'
+        '                            chatActivityEnterView.setFieldText(text);\n'
+        '                            chatActivityEnterView.openKeyboard();\n'
+        '                        }\n'
+        '                    } catch (Throwable ignored) {\n'
+        '                    }\n'
+        '                }\n'
+        '            }, () -> razSetAiPanelVisible(false));\n'
+        '            razAiInlinePanel.setVisibility(View.GONE);\n'
+        '        }\n'
+        '        razSetAiPanelVisible(razAiInlinePanel.getVisibility() != View.VISIBLE);\n'
+        '    }\n'
+        '    private void razSetAiPanelVisible(boolean show) {\n'
+        '        if (razAiInlinePanel == null || contentView == null) {\n'
         '            return;\n'
         '        }\n'
-        '        org.telegram.ui.RazAiOverlay.show(getParentActivity(), currentAccount, dialog_id, new org.telegram.ui.RazAiOverlay.Source() {\n'
-        '            @Override\n'
-        '            public String liveTranscript() {\n'
-        '                try {\n'
-        '                    if (chatAdapter != null && chatAdapter.getMessages() != null && !chatAdapter.getMessages().isEmpty()) {\n'
-        '                        String live = org.telegram.messenger.RazAI.transcriptFromMessages(currentAccount, chatAdapter.getMessages(), 60);\n'
-        '                        if (!live.isEmpty()) {\n'
-        '                            return live;\n'
-        '                        }\n'
-        '                    }\n'
-        '                } catch (Throwable ignored) {\n'
+        '        if (show && !org.telegram.messenger.RazAI.hasApiKey()) {\n'
+        '            org.telegram.messenger.RazAI.showApiSettings(getParentActivity(), () -> razSetAiPanelVisible(true));\n'
+        '            return;\n'
+        '        }\n'
+        '        if (!show) {\n'
+        '            razAiInlinePanel.animate().alpha(0f).translationY(AndroidUtilities.dp(12)).setDuration(150).withEndAction(() -> {\n'
+        '                if (razAiInlinePanel != null) {\n'
+        '                    razAiInlinePanel.setVisibility(View.GONE);\n'
+        '                    razAiInlinePanel.setAlpha(1f);\n'
+        '                    razAiInlinePanel.setTranslationY(0f);\n'
         '                }\n'
-        '                return org.telegram.messenger.RazAI.chatHistory(currentAccount, dialog_id, 60);\n'
-        '            }\n'
-        '            @Override\n'
-        '            public String draft() {\n'
-        '                try {\n'
-        '                    if (chatActivityEnterView != null) {\n'
-        '                        CharSequence text = chatActivityEnterView.getFieldText();\n'
-        '                        if (text != null) {\n'
-        '                            return text.toString();\n'
-        '                        }\n'
-        '                    }\n'
-        '                } catch (Throwable ignored) {\n'
-        '                }\n'
-        '                return "";\n'
-        '            }\n'
-        '            @Override\n'
-        '            public void useText(String text) {\n'
-        '                try {\n'
-        '                    if (chatActivityEnterView != null && text != null) {\n'
-        '                        chatActivityEnterView.setFieldText(text);\n'
-        '                        chatActivityEnterView.openKeyboard();\n'
-        '                    }\n'
-        '                } catch (Throwable ignored) {\n'
-        '                }\n'
-        '            }\n'
-        '        });\n'
+        '            }).start();\n'
+        '            return;\n'
+        '        }\n'
+        '        if (razAiInlinePanel.getParent() == null) {\n'
+        '            FrameLayout.LayoutParams lp = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 8, 0, 8, 80);\n'
+        '            contentView.addView(razAiInlinePanel, lp);\n'
+        '        }\n'
+        '        razAiInlinePanel.setVisibility(View.VISIBLE);\n'
+        '        razAiInlinePanel.setAlpha(0f);\n'
+        '        razAiInlinePanel.setTranslationY(AndroidUtilities.dp(16));\n'
+        '        razAiInlinePanel.animate().alpha(1f).translationY(0f).setDuration(200).start();\n'
+        '        razUpdateAiLayout();\n'
+        '        razAiInlinePanel.open();\n'
         '    }\n'
         '    public static ChatActivity of(long dialogId) {\n',
         chat,
-        "ChatActivity AI assistant helper",
+        "ChatActivity AI inline panel helper",
     )
     chat = one(
         r'        contentView\.addView\(chatInputViewsContainer, LayoutHelper\.createFrame\(LayoutHelper\.MATCH_PARENT, LayoutHelper\.MATCH_PARENT\)\);\n',
         '        contentView.addView(chatInputViewsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));\n'
-        '        final TextView razAiFab = new TextView(context);\n'
-        '        razAiFab.setText("✦ AI");\n'
-        '        razAiFab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11);\n'
-        '        razAiFab.setTextColor(0xFFFFFFFF);\n'
-        '        razAiFab.setGravity(Gravity.CENTER);\n'
-        '        razAiFab.setPadding(AndroidUtilities.dp(9), AndroidUtilities.dp(4), AndroidUtilities.dp(9), AndroidUtilities.dp(4));\n'
-        '        android.graphics.drawable.GradientDrawable razAiBg = new android.graphics.drawable.GradientDrawable();\n'
-        '        razAiBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);\n'
-        '        razAiBg.setColor(0xCC2AABEE);\n'
-        '        razAiFab.setBackground(razAiBg);\n'
-        '        razAiFab.setElevation(AndroidUtilities.dp(2));\n'
-        '        razAiFab.setAlpha(0.92f);\n'
-        '        final android.widget.FrameLayout.LayoutParams razAiFabLp = LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 16, 72);\n'
-        '        contentView.addView(razAiFab, razAiFabLp);\n'
-        '        razAiFab.setOnClickListener(v -> razOpenAiAssistant());\n'
+        '        razAiBubble = new TextView(context);\n'
+        '        razAiBubble.setText("✦ AI");\n'
+        '        razAiBubble.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11);\n'
+        '        razAiBubble.setTypeface(AndroidUtilities.bold());\n'
+        '        razAiBubble.setTextColor(0xFFFFFFFF);\n'
+        '        razAiBubble.setGravity(Gravity.CENTER);\n'
+        '        razAiBubble.setPadding(AndroidUtilities.dp(11), AndroidUtilities.dp(6), AndroidUtilities.dp(11), AndroidUtilities.dp(6));\n'
+        '        razAiBubble.setBackground(new org.telegram.ui.Components.RazGlassDrawable(AndroidUtilities.dp(24), AndroidUtilities.dp(1), 0xFF2AABEE));\n'
+        '        razAiBubble.setElevation(AndroidUtilities.dp(4));\n'
+        '        razAiBubble.setClipToOutline(true);\n'
+        '        contentView.addView(razAiBubble, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 16, 72));\n'
+        '        razAiBubble.setOnClickListener(v -> razHandleAiBubbleClick());\n'
         '        chatActivityEnterView.addOnLayoutChangeListener((razV, razL, razT, razR, razB, razOL, razOT, razOR, razOB) -> {\n'
         '            try {\n'
-        '                razAiFab.setVisibility(chatActivityEnterView.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);\n'
-        '                int[] enterLoc = new int[2];\n'
-        '                int[] contentLoc = new int[2];\n'
-        '                chatActivityEnterView.getLocationInWindow(enterLoc);\n'
-        '                contentView.getLocationInWindow(contentLoc);\n'
-        '                int margin = contentView.getHeight() - (enterLoc[1] - contentLoc[1]) + AndroidUtilities.dp(6);\n'
-        '                if (margin < AndroidUtilities.dp(56) || margin > contentView.getHeight()) {\n'
-        '                    margin = AndroidUtilities.dp(72);\n'
+        '                if (razAiBubble != null) {\n'
+        '                    razAiBubble.setVisibility(chatActivityEnterView.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);\n'
         '                }\n'
-        '                if (razAiFabLp.bottomMargin != margin) {\n'
-        '                    razAiFabLp.bottomMargin = margin;\n'
-        '                    razAiFab.setLayoutParams(razAiFabLp);\n'
-        '                }\n'
+        '                razUpdateAiLayout();\n'
         '            } catch (Throwable ignored) {\n'
         '            }\n'
         '        });\n',
         chat,
-        "ChatActivity live AI button",
+        "ChatActivity live AI bubble button",
     )
     chat = one(
         r'            if \(currentChat != null\) \{\n                headerItem\.lazilyAddSubItem\(open_direct, R\.drawable\.msg_markunread, getString\(R\.string\.ChannelOpenDirect\)\);\n                headerItem\.setSubItemShown\(open_direct, ChatObject\.isChannel\(currentChat\) && !ChatObject\.isMonoForum\(currentChat\) && currentChat\.linked_monoforum_id != 0 && ChatObject\.canManageMonoForum\(currentAccount, -currentChat\.linked_monoforum_id\)\);\n            \}\n',
@@ -5819,7 +6168,40 @@ public class RazLockActivity extends BaseFragment {
         dialogs_src,
         "DialogsActivity locked chat gate",
     )
+    dialogs_src = one(
+        r'    public boolean showChatPreview\(DialogCell cell\) \{\n',
+        '    public boolean showChatPreview(DialogCell cell) {\n'
+        '        final long razPreviewId = cell.getDialogId();\n'
+        '        if (org.telegram.messenger.RazLock.needsUnlock(razPreviewId)) {\n'
+        '            final DialogCell razPreviewCell = cell;\n'
+        '            org.telegram.messenger.RazLock.promptUnlock(getParentActivity(), razPreviewId,\n'
+        '                () -> AndroidUtilities.runOnUIThread(() -> showChatPreview(razPreviewCell)), null);\n'
+        '            return true;\n'
+        '        }\n',
+        dialogs_src,
+        "DialogsActivity preview lock gate",
+    )
     dialogs_path.write_text(dialogs_src, encoding="utf-8")
+    topics_path = ui_dir / "TopicsFragment.java"
+    if topics_path.is_file():
+        topics_src = topics_path.read_text(encoding="utf-8")
+        if "RazLock.needsUnlock" not in topics_src:
+            topics_src, topics_gate_count = re.subn(
+                r'(    (?:private|public) boolean showChatPreview\(DialogCell cell\) \{\n)',
+                lambda match: match.group(1)
+                    + '        final long razPreviewId = cell.getDialogId();\n'
+                    + '        if (org.telegram.messenger.RazLock.needsUnlock(razPreviewId)) {\n'
+                    + '            final DialogCell razPreviewCell = cell;\n'
+                    + '            org.telegram.messenger.RazLock.promptUnlock(getParentActivity(), razPreviewId,\n'
+                    + '                () -> AndroidUtilities.runOnUIThread(() -> showChatPreview(razPreviewCell)), null);\n'
+                    + '            return true;\n'
+                    + '        }\n',
+                topics_src,
+                count=1,
+            )
+            if topics_gate_count == 1:
+                topics_path.write_text(topics_src, encoding="utf-8")
+
 
     profile = profile_path.read_text(encoding="utf-8")
     profile = one(
@@ -5890,6 +6272,154 @@ public class RazLockActivity extends BaseFragment {
         "MessagesController history clear snapshot",
     )
     messages_controller_path.write_text(messages_controller, encoding="utf-8")
+
+    # RAZ video message quality: support 1080p at 60fps and 4K at 30fps in the round-video recorder.
+    round_session_path = upstream / "TMessagesProj/src/main/java/org/telegram/utils/camera/roundvideo/RoundVideoSession.java"
+    round_session = round_session_path.read_text(encoding="utf-8")
+    if "P2160(2160)" not in round_session:
+        round_session = one(
+            r"        /\*\* 480 x 480 output\. \*/\n        P480\(480\),\n        /\*\* 360 x 360 output\. \*/\n        P360\(360\);\n",
+            "        /** 4K output (2160 x 2160). */\n        P2160(2160),\n        /** 1080p output (1080 x 1080). */\n        P1080(1080),\n        /** 480 x 480 output. */\n        P480(480),\n        /** 360 x 360 output. */\n        P360(360);\n",
+            round_session,
+            "RoundVideoSession output resolutions",
+        )
+        round_session_path.write_text(round_session, encoding="utf-8")
+
+    round_settings_activity_path = ui_dir / "RoundVideoSettingsActivity.java"
+    round_settings_activity = round_settings_activity_path.read_text(encoding="utf-8")
+    if "4K · 30fps" not in round_settings_activity:
+        round_settings_activity = one(
+            r'                    new CharSequence\[]\{"480p", "360p"\},\n                    index -> SharedSettings\.roundVideoOutputResolution\.set\(index == 0\n                            \? RoundVideoSession\.OutputResolution\.P480\n                            : RoundVideoSession\.OutputResolution\.P360\)',
+            '                    new CharSequence[]{"4K · 30fps", "1080p · 60fps", "1080p · 30fps", "480p · 30fps", "360p · 30fps"},\n'
+            '                    index -> {\n'
+            '                        if (index == 0) {\n'
+            '                            SharedSettings.roundVideoOutputResolution.set(RoundVideoSession.OutputResolution.P2160);\n'
+            '                            SharedSettings.roundVideoFrameRate.set(RoundVideoSession.FrameRate.FPS_30);\n'
+            '                            SharedSettings.roundVideoVideoBitrate.set(28000000);\n'
+            '                        } else if (index == 1) {\n'
+            '                            SharedSettings.roundVideoOutputResolution.set(RoundVideoSession.OutputResolution.P1080);\n'
+            '                            SharedSettings.roundVideoFrameRate.set(RoundVideoSession.FrameRate.FPS_60);\n'
+            '                            SharedSettings.roundVideoVideoBitrate.set(8000000);\n'
+            '                        } else if (index == 2) {\n'
+            '                            SharedSettings.roundVideoOutputResolution.set(RoundVideoSession.OutputResolution.P1080);\n'
+            '                            SharedSettings.roundVideoFrameRate.set(RoundVideoSession.FrameRate.FPS_30);\n'
+            '                            SharedSettings.roundVideoVideoBitrate.set(4000000);\n'
+            '                        } else if (index == 3) {\n'
+            '                            SharedSettings.roundVideoOutputResolution.set(RoundVideoSession.OutputResolution.P480);\n'
+            '                            SharedSettings.roundVideoFrameRate.set(RoundVideoSession.FrameRate.FPS_30);\n'
+            '                            SharedSettings.roundVideoVideoBitrate.set(1200000);\n'
+            '                        } else {\n'
+            '                            SharedSettings.roundVideoOutputResolution.set(RoundVideoSession.OutputResolution.P360);\n'
+            '                            SharedSettings.roundVideoFrameRate.set(RoundVideoSession.FrameRate.FPS_30);\n'
+            '                            SharedSettings.roundVideoVideoBitrate.set(1000000);\n'
+            '                        }\n'
+            '                    }',
+            round_settings_activity,
+            "RoundVideoSettingsActivity resolution presets",
+        )
+        round_settings_activity = one(
+            r'    private static final int\[\] BITRATES = \{\n            750_000,\n            1_000_000,\n            1_200_000,\n            2_000_000\n    \};',
+            '    private static final int[] BITRATES = {\n            1_000_000,\n            2_000_000,\n            4_000_000,\n            8_000_000,\n            16_000_000,\n            28_000_000\n    };',
+            round_settings_activity,
+            "RoundVideoSettingsActivity bitrates",
+        )
+        round_settings_activity = round_settings_activity.replace(
+            "for (int i = 0; i < (BITRATES.length - (BuildConfig.DEBUG_PRIVATE_VERSION ? 0 : 1)); i++) {",
+            "for (int i = 0; i < BITRATES.length; i++) {",
+            1,
+        )
+        round_settings_activity_path.write_text(round_settings_activity, encoding="utf-8")
+
+    round_camera_path = upstream / "TMessagesProj/src/main/java/org/telegram/utils/camera/roundvideo/RoundVideoCameraController.java"
+    round_camera = round_camera_path.read_text(encoding="utf-8")
+    if "MAXIMUM_SOURCE_SHORT_SIDE = 2160" not in round_camera:
+        round_camera = one(
+            r"    private static final int MAXIMUM_SOURCE_SHORT_SIDE = 1088;\n    private static final int MAXIMUM_SOURCE_LONG_SIDE = 1920;",
+            "    private static final int MAXIMUM_SOURCE_SHORT_SIDE = 2160;\n    private static final int MAXIMUM_SOURCE_LONG_SIDE = 4096;",
+            round_camera,
+            "RoundVideoCameraController source size limits",
+        )
+    old_crop_helper = """        if (cameraResolution == RoundVideoSession.CameraResolution.LOW) {
+            return outputResolution.getSize();
+        }
+        if (outputResolution == RoundVideoSession.OutputResolution.P480) {
+            return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 960 : 720;
+        }
+        return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 720 : 540;"""
+    new_crop_helper = """        int target = outputResolution.getSize();
+        if (cameraResolution == RoundVideoSession.CameraResolution.LOW) {
+            return target;
+        }
+        if (outputResolution == RoundVideoSession.OutputResolution.P480) {
+            return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 960 : 720;
+        }
+        if (outputResolution == RoundVideoSession.OutputResolution.P360) {
+            return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 720 : 540;
+        }
+        if (outputResolution == RoundVideoSession.OutputResolution.P2160) {
+            return 2160;
+        }
+        return cameraResolution == RoundVideoSession.CameraResolution.HIGH ? 2160 : 1440;"""
+    if old_crop_helper in round_camera:
+        round_camera = round_camera.replace(old_crop_helper, new_crop_helper, 1)
+    elif "outputResolution == RoundVideoSession.OutputResolution.P2160" not in round_camera:
+        raise RuntimeError("Could not extend round-video camera crop sizes")
+    round_camera_path.write_text(round_camera, encoding="utf-8")
+
+    round_codec_path = upstream / "TMessagesProj/src/main/java/org/telegram/utils/camera/roundvideo/RoundVideoCodecRecorder.java"
+    round_codec = round_codec_path.read_text(encoding="utf-8")
+    old_codec_check = """        videoCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        MediaCodecInfo.VideoCapabilities capabilities = videoCodec.getCodecInfo()
+                .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                .getVideoCapabilities();
+        if (!capabilities.isSizeSupported(outputSize, outputSize)
+                || !capabilities.areSizeAndRateSupported(
+                outputSize,
+                outputSize,
+                videoFrameRate
+        )) {
+            throw new IOException("Video encoder does not support "
+                    + outputSize + "x" + outputSize + " at " + videoFrameRate + " fps");
+        }"""
+    new_codec_check = """        videoCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        MediaCodecInfo.VideoCapabilities capabilities = videoCodec.getCodecInfo()
+                .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                .getVideoCapabilities();
+        if (!capabilities.isSizeSupported(outputSize, outputSize)
+                || !capabilities.areSizeAndRateSupported(
+                outputSize,
+                outputSize,
+                videoFrameRate
+        )) {
+            try {
+                videoCodec.release();
+            } catch (Throwable ignored) {
+            }
+            String hevcMime = MediaFormat.MIMETYPE_VIDEO_HEVC;
+            format = MediaFormat.createVideoFormat(hevcMime, outputSize, outputSize);
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, videoBitrate);
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, videoFrameRate);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            videoCodec = MediaCodec.createEncoderByType(hevcMime);
+            capabilities = videoCodec.getCodecInfo()
+                    .getCapabilitiesForType(hevcMime)
+                    .getVideoCapabilities();
+            if (!capabilities.isSizeSupported(outputSize, outputSize)
+                    || !capabilities.areSizeAndRateSupported(
+                    outputSize,
+                    outputSize,
+                    videoFrameRate
+            )) {
+                throw new IOException("Video encoder does not support "
+                        + outputSize + "x" + outputSize + " at " + videoFrameRate + " fps");
+            }
+        }"""
+    if old_codec_check in round_codec:
+        round_codec = round_codec.replace(old_codec_check, new_codec_check, 1)
+    elif "MIMETYPE_VIDEO_HEVC" not in round_codec:
+        raise RuntimeError("Could not add HEVC fallback to the round-video encoder")
+    round_codec_path.write_text(round_codec, encoding="utf-8")
 
     icon_src = ROOT / "assets/icons/raz_launcher.xml"
     icon_dst = upstream / "TMessagesProj/src/main/res/drawable/raz_launcher.xml"
