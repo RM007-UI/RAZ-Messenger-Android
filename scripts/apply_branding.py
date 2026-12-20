@@ -273,17 +273,17 @@ def main() -> int:
     theme_java_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java"
     theme_java = theme_java_path.read_text(encoding="utf-8")
     old_theme_lookup = '            String theme = preferences.getString("theme", null);'
-    new_theme_lookup = '''            if (!preferences.getBoolean("raz_ios_style_v3_migrated", false)) {
+    new_theme_lookup = '''            if (!preferences.getBoolean("raz_ios_style_v4_migrated", false)) {
                 preferences.edit()
                         .putString("theme", "Dark")
                         .putString("nighttheme", "Dark")
-                        .putBoolean("raz_ios_style_v3_migrated", true)
+                        .putBoolean("raz_ios_style_v4_migrated", true)
                         .apply();
             }
             String theme = preferences.getString("theme", "Dark");'''
     if old_theme_lookup in theme_java:
         theme_java = theme_java.replace(old_theme_lookup, new_theme_lookup, 1)
-    elif 'raz_ios_style_v3_migrated' not in theme_java:
+    elif 'raz_ios_style_v4_migrated' not in theme_java:
         raise RuntimeError("Could not migrate existing installs to the RAZ dark theme")
     # The bundled theme files are cached in the app's files dir. Refresh them whenever the
     # RAZ design revision changes so existing installs get the new iOS palette after an update.
@@ -294,10 +294,10 @@ def main() -> int:
         File file = new File(ApplicationLoader.getFilesDirFixed(), assetName);
         if (assetName != null && assetName.toLowerCase().endsWith(".attheme")) {
             SharedPreferences razThemeCache = ApplicationLoader.applicationContext.getSharedPreferences("raz_theme_cache", Activity.MODE_PRIVATE);
-            if (razThemeCache.getInt(assetName, 0) != 3) {
+            if (razThemeCache.getInt(assetName, 0) != 4) {
                 try (InputStream razIn = ApplicationLoader.applicationContext.getAssets().open(assetName)) {
                     AndroidUtilities.copyFile(razIn, file);
-                    razThemeCache.edit().putInt(assetName, 3).apply();
+                    razThemeCache.edit().putInt(assetName, 4).apply();
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
@@ -651,6 +651,14 @@ def main() -> int:
         "player_progress": "FF0A84FF",
         "player_button": "FFFFFFFF",
         "player_buttonActive": "FF0A84FF",
+        "inappPlayerBackground": "FF1C1C1E",
+        "inappPlayerTitle": "FFFFFFFF",
+        "inappPlayerPerformer": "FF8E8E93",
+        "inappPlayerPlayPause": "FF0A84FF",
+        "inappPlayerClose": "FF8E8E93",
+        "returnToCallBackground": "CC0A84FF",
+        "returnToCallMutedBackground": "CC8E8E93",
+        "returnToCallText": "FFFFFFFF",
         "chat_recordedVoiceBackground": "FF0A84FF",
         "chat_recordedVoiceDarkerBackground": "FF0062CC",
         "chat_recordedVoiceProgress": "FFB3D7FF",
@@ -818,6 +826,14 @@ def main() -> int:
         "player_progress": "FF007AFF",
         "player_button": "FF000000",
         "player_buttonActive": "FF007AFF",
+        "inappPlayerBackground": "FFFFFFFF",
+        "inappPlayerTitle": "FF000000",
+        "inappPlayerPerformer": "FF8E8E93",
+        "inappPlayerPlayPause": "FF007AFF",
+        "inappPlayerClose": "FF8E8E93",
+        "returnToCallBackground": "CC007AFF",
+        "returnToCallMutedBackground": "CC8E8E93",
+        "returnToCallText": "FFFFFFFF",
         "chat_recordedVoiceBackground": "FF007AFF",
         "chat_recordedVoiceDarkerBackground": "FF0062CC",
         "chat_recordedVoiceProgress": "FFB3D7FF",
@@ -861,6 +877,62 @@ def main() -> int:
             raise RuntimeError(f"{theme_name} is missing expected color keys: {', '.join(missing_colors)}")
         theme_asset.write_text("\n".join(result_lines) + "\n", encoding="utf-8")
 
+    # Lock the iOS palette at runtime on built-in themes. Telegram rebuilds accent
+    # colours at runtime (fillAccentColors) and can keep stale cached .attheme files;
+    # both hid the RAZ palette changes on some existing installs after an update.
+    theme_java = theme_java_path.read_text(encoding="utf-8")
+
+    def _raz_java_color(color_hex: str) -> str:
+        return "0x" + color_hex.upper().rjust(8, "0")
+
+    def _raz_java_palette_block(palette) -> str:
+        block_lines = []
+        for palette_key, palette_value in palette.items():
+            if palette_key in ("listSelectorSDK21", "chat_outBubbleGradient", "chat_wallpaper_gradient_to"):
+                continue
+            const_name = palette_key if palette_key.startswith("key_") else "key_" + palette_key
+            block_lines.append(
+                "        currentColors.put(" + const_name + ", " + _raz_java_color(palette_value) + ");"
+            )
+        return "\n".join(block_lines)
+
+    palette_helper = (
+        "    private static void razApplyIosPalette(boolean dark) {\n"
+        "        if (dark) {\n"
+        + _raz_java_palette_block(dark_palette) + "\n"
+        "        } else {\n"
+        + _raz_java_palette_block(light_palette) + "\n"
+        "        }\n"
+        "    }\n\n"
+    )
+    refresh_anchor = "    public static void refreshThemeColors() {"
+    if "razApplyIosPalette" not in theme_java:
+        if theme_java.count(refresh_anchor) != 1:
+            raise RuntimeError("Could not locate refreshThemeColors for the iOS palette lock")
+        theme_java = theme_java.replace(refresh_anchor, palette_helper + refresh_anchor, 1)
+    accent_call_anchor = (
+        "        ThemeAccent accent = currentTheme.getAccent(false);\n"
+        "        if (accent != null) {\n"
+        "            shouldDrawGradientIcons = accent.fillAccentColors(currentColorsNoAccent, currentColors);\n"
+        "        }\n"
+        "        applyCalculatedTableColors(currentColorsNoAccent, currentColors, currentTheme.isDark());"
+    )
+    accent_call_replacement = (
+        "        ThemeAccent accent = currentTheme.getAccent(false);\n"
+        "        if (accent != null) {\n"
+        "            shouldDrawGradientIcons = accent.fillAccentColors(currentColorsNoAccent, currentColors);\n"
+        "        }\n"
+        "        if (currentTheme == null || currentTheme.assetName != null) {\n"
+        "            razApplyIosPalette(currentTheme == null || currentTheme.isDark());\n"
+        "        }\n"
+        "        applyCalculatedTableColors(currentColorsNoAccent, currentColors, currentTheme.isDark());"
+    )
+    if accent_call_replacement not in theme_java:
+        if accent_call_anchor not in theme_java:
+            raise RuntimeError("Could not locate refreshThemeColors accent step for the iOS palette lock")
+        theme_java = theme_java.replace(accent_call_anchor, accent_call_replacement, 1)
+    theme_java_path.write_text(theme_java, encoding="utf-8")
+
     # Telegram iOS message shapes: large rounded bubbles with tighter grouped-message joins.
     bubble_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java"
     bubble_source = bubble_path.read_text(encoding="utf-8")
@@ -885,6 +957,23 @@ def main() -> int:
     if count < 2:
         raise RuntimeError(f"Expected both standard message bubble radius paths; found {count}")
     bubble_path.write_text(bubble_source, encoding="utf-8")
+
+    # iOS chat typography: 17sp message text by default (Telegram uses 16sp).
+    shared_config_path = upstream / "TMessagesProj/src/main/java/org/telegram/messenger/SharedConfig.java"
+    shared_config = shared_config_path.read_text(encoding="utf-8")
+    old_font_default = "public static int fontSize = 16;"
+    new_font_default = "public static int fontSize = 17;"
+    if old_font_default in shared_config:
+        shared_config = shared_config.replace(old_font_default, new_font_default, 1)
+    elif new_font_default not in shared_config:
+        raise RuntimeError("Could not set the iOS default message font size")
+    old_font_pref = 'fontSize = preferences.getInt("fons_size", AndroidUtilities.isTablet() && !AndroidUtilities.isFold() ? 18 : 16);'
+    new_font_pref = 'fontSize = preferences.getInt("fons_size", AndroidUtilities.isTablet() && !AndroidUtilities.isFold() ? 18 : 17);'
+    if old_font_pref in shared_config:
+        shared_config = shared_config.replace(old_font_pref, new_font_pref)
+    elif new_font_pref not in shared_config:
+        raise RuntimeError("Could not set the iOS default message font preference")
+    shared_config_path.write_text(shared_config, encoding="utf-8")
 
     # Give the input row the iOS-style translucent capsule surface and cool hairline border.
     # The existing send/attachment/emoji handlers and layout remain intact.
