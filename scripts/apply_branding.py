@@ -632,6 +632,14 @@ def main() -> int:
         "chat_replyPanelIcons": "FF8E8E93",
         "chat_mediaTimeBackground": "99000000",
         "chat_mediaTimeText": "FFFFFFFF",
+        "chat_inVoiceSeekbar": "FF0A84FF",
+        "chat_inVoiceSeekbarSelected": "FF0070E0",
+        "chat_inVoiceSeekbarFill": "FF0A84FF",
+        "chat_outVoiceSeekbar": "99FFFFFF",
+        "chat_outVoiceSeekbarSelected": "FFFFFFFF",
+        "chat_outVoiceSeekbarFill": "FFFFFFFF",
+        "chat_inQuote": "FF3A3A3C",
+        "chat_outQuote": "66000000",
     }
     for key, value in ios_shared.items():
         dark_palette.setdefault(key, value)
@@ -771,6 +779,14 @@ def main() -> int:
         "chat_replyPanelIcons": "FF8E8E93",
         "chat_mediaTimeBackground": "99000000",
         "chat_mediaTimeText": "FFFFFFFF",
+        "chat_inVoiceSeekbar": "FF007AFF",
+        "chat_inVoiceSeekbarSelected": "FF0062CC",
+        "chat_inVoiceSeekbarFill": "FF007AFF",
+        "chat_outVoiceSeekbar": "99FFFFFF",
+        "chat_outVoiceSeekbarSelected": "FFFFFFFF",
+        "chat_outVoiceSeekbarFill": "FFFFFFFF",
+        "chat_inQuote": "FFE5E5EA",
+        "chat_outQuote": "33000000",
     }
     for key, value in ios_shared.items():
         light_palette.setdefault(key, value)
@@ -899,6 +915,51 @@ def main() -> int:
 
     popup_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarPopupWindow.java"
     popup_source = popup_path.read_text(encoding="utf-8")
+    # iOS context menus open with a quick ease-out growth and a soft horizontal squeeze.
+    old_popup_duration = "windowAnimatorSet.setDuration(150 + 16 * visibleCount);"
+    new_popup_duration = (
+        "windowAnimatorSet.setDuration(180 + 14 * visibleCount);\n"
+        "        windowAnimatorSet.setInterpolator(org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT);"
+    )
+    popup_duration_count = popup_source.count(old_popup_duration)
+    if popup_duration_count == 2:
+        popup_source = popup_source.replace(old_popup_duration, new_popup_duration)
+    elif "CubicBezierInterpolator.EASE_OUT_QUINT" not in popup_source:
+        raise RuntimeError(f"Expected 2 context-menu open durations; found {popup_duration_count}")
+    old_popup_static_play = (
+        "        windowAnimatorSet.playTogether(\n"
+        "                ObjectAnimator.ofFloat(content, \"backScaleY\", 0.0f, finalScaleY),\n"
+        "                ObjectAnimator.ofInt(content, \"backAlpha\", 0, 255),\n"
+        "                childtranslations\n"
+        "        );"
+    )
+    new_popup_static_play = (
+        "        windowAnimatorSet.playTogether(\n"
+        "                ObjectAnimator.ofFloat(content, \"backScaleY\", 0.0f, finalScaleY),\n"
+        "                ObjectAnimator.ofInt(content, \"backAlpha\", 0, 255),\n"
+        "                ObjectAnimator.ofFloat(content, View.SCALE_X, 0.94f, 1f),\n"
+        "                childtranslations\n"
+        "        );"
+    )
+    if old_popup_static_play in popup_source:
+        popup_source = popup_source.replace(old_popup_static_play, new_popup_static_play, 1)
+    elif new_popup_static_play not in popup_source:
+        raise RuntimeError("Could not add the iOS context-menu scale animation")
+    old_popup_instance_play = (
+        "            windowAnimatorSet.playTogether(\n"
+        "                    ObjectAnimator.ofFloat(content, \"backScaleY\", 0.0f, finalScaleY),\n"
+        "                    ObjectAnimator.ofInt(content, \"backAlpha\", 0, 255));"
+    )
+    new_popup_instance_play = (
+        "            windowAnimatorSet.playTogether(\n"
+        "                    ObjectAnimator.ofFloat(content, \"backScaleY\", 0.0f, finalScaleY),\n"
+        "                    ObjectAnimator.ofInt(content, \"backAlpha\", 0, 255),\n"
+        "                    ObjectAnimator.ofFloat(content, View.SCALE_X, 0.94f, 1f));"
+    )
+    if old_popup_instance_play in popup_source:
+        popup_source = popup_source.replace(old_popup_instance_play, new_popup_instance_play, 1)
+    elif new_popup_instance_play not in popup_source:
+        raise RuntimeError("Could not add the iOS context-menu scale animation")
     old_popup_radius = "path.addRoundRect(AndroidUtilities.rectTmp, dp(12), dp(12), Path.Direction.CW);"
     new_popup_radius = "path.addRoundRect(AndroidUtilities.rectTmp, dp(14), dp(14), Path.Direction.CW);"
     if old_popup_radius in popup_source:
@@ -912,6 +973,27 @@ def main() -> int:
     elif new_popup_selector not in popup_source:
         raise RuntimeError("Could not round iOS context menu selection")
     popup_path.write_text(popup_source, encoding="utf-8")
+
+    # iOS context menu rows: 17sp menu labels on slightly taller rows.
+    sub_item_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuSubItem.java"
+    sub_item = sub_item_path.read_text(encoding="utf-8")
+    old_sub_item_text = "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);"
+    new_sub_item_text = "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"
+    if old_sub_item_text in sub_item:
+        sub_item = sub_item.replace(old_sub_item_text, new_sub_item_text, 1)
+    elif new_sub_item_text not in sub_item:
+        raise RuntimeError("Could not set the iOS menu row text size")
+    sub_item_path.write_text(sub_item, encoding="utf-8")
+
+    menu_item_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarMenuItem.java"
+    menu_item = menu_item_path.read_text(encoding="utf-8")
+    old_menu_height = "        layoutParams.height = AndroidUtilities.dp(48);\n        cell.setLayoutParams(layoutParams);\n        return cell;"
+    new_menu_height = "        layoutParams.height = AndroidUtilities.dp(50);\n        cell.setLayoutParams(layoutParams);\n        return cell;"
+    if old_menu_height in menu_item:
+        menu_item = menu_item.replace(old_menu_height, new_menu_height, 1)
+    elif new_menu_height not in menu_item:
+        raise RuntimeError("Could not set the iOS menu row height")
+    menu_item_path.write_text(menu_item, encoding="utf-8")
 
     alert_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/AlertDialog.java"
     alert_source = alert_path.read_text(encoding="utf-8")
