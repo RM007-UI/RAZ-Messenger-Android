@@ -273,18 +273,42 @@ def main() -> int:
     theme_java_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java"
     theme_java = theme_java_path.read_text(encoding="utf-8")
     old_theme_lookup = '            String theme = preferences.getString("theme", null);'
-    new_theme_lookup = '''            if (!preferences.getBoolean("raz_ios_style_v2_migrated", false)) {
+    new_theme_lookup = '''            if (!preferences.getBoolean("raz_ios_style_v3_migrated", false)) {
                 preferences.edit()
                         .putString("theme", "Dark")
                         .putString("nighttheme", "Dark")
-                        .putBoolean("raz_ios_style_v2_migrated", true)
+                        .putBoolean("raz_ios_style_v3_migrated", true)
                         .apply();
             }
             String theme = preferences.getString("theme", "Dark");'''
     if old_theme_lookup in theme_java:
         theme_java = theme_java.replace(old_theme_lookup, new_theme_lookup, 1)
-    elif 'raz_ios_style_v2_migrated' not in theme_java:
+    elif 'raz_ios_style_v3_migrated' not in theme_java:
         raise RuntimeError("Could not migrate existing installs to the RAZ dark theme")
+    # The bundled theme files are cached in the app's files dir. Refresh them whenever the
+    # RAZ design revision changes so existing installs get the new iOS palette after an update.
+    asset_file_anchor = '''    public static File getAssetFile(String assetName) {
+        File file = new File(ApplicationLoader.getFilesDirFixed(), assetName);
+        long size;'''
+    asset_file_replacement = '''    public static File getAssetFile(String assetName) {
+        File file = new File(ApplicationLoader.getFilesDirFixed(), assetName);
+        if (assetName != null && assetName.toLowerCase().endsWith(".attheme")) {
+            SharedPreferences razThemeCache = ApplicationLoader.applicationContext.getSharedPreferences("raz_theme_cache", Activity.MODE_PRIVATE);
+            if (razThemeCache.getInt(assetName, 0) != 3) {
+                try (InputStream razIn = ApplicationLoader.applicationContext.getAssets().open(assetName)) {
+                    AndroidUtilities.copyFile(razIn, file);
+                    razThemeCache.edit().putInt(assetName, 3).apply();
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+                return file;
+            }
+        }
+        long size;'''
+    if asset_file_anchor in theme_java:
+        theme_java = theme_java.replace(asset_file_anchor, asset_file_replacement, 1)
+    elif 'raz_theme_cache' not in theme_java:
+        raise RuntimeError("Could not refresh cached RAZ theme assets on update")
     theme_java_path.write_text(theme_java, encoding="utf-8")
 
     # Make the iOS-inspired navigation treatment visible by default, with a fuller floating glass dock.
