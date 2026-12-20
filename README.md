@@ -1,5 +1,7 @@
 # RAZ (راز) — Android messaging client
 
+![RAZ brand banner](assets/branding/raz_banner.jpg)
+
 **Status:** The initial ARM64 APK was verified on a Redmi Note 9 Pro, including account sign-in and message sending/receiving. The refreshed iOS-inspired dark UI is now being built as a dual-ABI APK for 32-bit ARMv7 and 64-bit ARM64.
 
 RAZ is an independent Android client based on the official [Telegram for Android source](https://github.com/DrKLO/Telegram). It is not an official Telegram product.
@@ -15,7 +17,7 @@ RAZ is an independent Android client based on the official [Telegram for Android
 - The pinned Telegram source already contains a blur-backed glass navigation bar. RAZ tunes the glass tab palette instead of applying expensive blur to the entire message content.
 - Chat translation uses Telegram's existing translation controller and API. A translucent iOS-inspired translation capsule is shown in chats with translatable messages; Premium access checks are preserved.
 - Inter is used for Latin UI text; Noto Sans Arabic is the Arabic-script fallback on Android 10+ for Persian readability. Apple San Francisco is not bundled because Apple's font license does not grant general redistribution inside Android APKs; the fonts offered on third-party Iranian sites are modified builds with unclear app-embedding rights. Both fonts are bundled under the SIL Open Font License; their license texts are included in the APK assets and the source tree's third-party notices.
-- A custom geometric dark launcher icon replaces Telegram's standard paper-plane branding.
+- A new custom geometric "R" launcher icon (dark graphite tile with a white monogram and an iOS-blue accent bar, `assets/icons/raz_launcher.xml`) replaces Telegram's standard paper-plane branding. The brand banner is `assets/branding/raz_banner.jpg`.
 - The first-run theme defaults to dark without overriding a theme the user has already selected.
 
 The design takes inspiration from Apple's Liquid Glass guidance for navigation and controls, but RAZ uses Android-native rendering and its own assets. Apple's San Francisco font files are not bundled.

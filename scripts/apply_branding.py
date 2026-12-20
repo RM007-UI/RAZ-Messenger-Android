@@ -575,8 +575,8 @@ def main() -> int:
         "chat_messagePanelText": "FFFFFFFF",
         "chat_messagePanelIcons": "FF8E8E93",
         "chat_messagePanelSend": "FF0A84FF",
-        "chat_messagePanelVoiceBackground": "FF2C2C2E",
-        "chat_messagePanelVoicePressed": "FF3A3A3C",
+        "chat_messagePanelVoiceBackground": "FF0A84FF",
+        "chat_messagePanelVoicePressed": "FF0062CC",
         "chat_messagePanelCursor": "FF0A84FF",
         "chat_topPanelBackground": "FF1C1C1E",
         "chat_topPanelTitle": "FFFFFFFF",
@@ -640,6 +640,26 @@ def main() -> int:
         "chat_outVoiceSeekbarFill": "FFFFFFFF",
         "chat_inQuote": "FF3A3A3C",
         "chat_outQuote": "66000000",
+        "player_background": "FF1C1C1E",
+        "player_actionBarTitle": "FFFFFFFF",
+        "player_actionBarSubtitle": "FF8E8E93",
+        "player_actionBarItems": "FF0A84FF",
+        "player_actionBarSelector": "1FFFFFFF",
+        "player_time": "FF8E8E93",
+        "player_progressBackground": "FF3A3A3C",
+        "key_player_progressCachedBackground": "FF48484A",
+        "player_progress": "FF0A84FF",
+        "player_button": "FFFFFFFF",
+        "player_buttonActive": "FF0A84FF",
+        "chat_recordedVoiceBackground": "FF0A84FF",
+        "chat_recordedVoiceDarkerBackground": "FF0062CC",
+        "chat_recordedVoiceProgress": "FFB3D7FF",
+        "chat_recordedVoiceProgressInner": "FFFFFFFF",
+        "chat_recordedVoicePlayPause": "FFFFFFFF",
+        "chat_recordedVoiceDot": "FFFF453A",
+        "chat_recordVoiceCancel": "FF8E8E93",
+        "chat_messagePanelVoiceDelete": "FF8E8E93",
+        "chat_messagePanelVoiceDuration": "FFFFFFFF",
     }
     for key, value in ios_shared.items():
         dark_palette.setdefault(key, value)
@@ -722,8 +742,8 @@ def main() -> int:
         "chat_messagePanelText": "FF000000",
         "chat_messagePanelIcons": "FF8E8E93",
         "chat_messagePanelSend": "FF007AFF",
-        "chat_messagePanelVoiceBackground": "FFE5E5EA",
-        "chat_messagePanelVoicePressed": "FFD1D1D6",
+        "chat_messagePanelVoiceBackground": "FF007AFF",
+        "chat_messagePanelVoicePressed": "FF0062CC",
         "chat_messagePanelCursor": "FF007AFF",
         "chat_topPanelBackground": "FFF9F9FB",
         "chat_topPanelTitle": "FF000000",
@@ -787,6 +807,26 @@ def main() -> int:
         "chat_outVoiceSeekbarFill": "FFFFFFFF",
         "chat_inQuote": "FFE5E5EA",
         "chat_outQuote": "33000000",
+        "player_background": "FFFFFFFF",
+        "player_actionBarTitle": "FF000000",
+        "player_actionBarSubtitle": "FF8E8E93",
+        "player_actionBarItems": "FF007AFF",
+        "player_actionBarSelector": "14000000",
+        "player_time": "FF8E8E93",
+        "player_progressBackground": "FFE5E5EA",
+        "key_player_progressCachedBackground": "FFC7C7CC",
+        "player_progress": "FF007AFF",
+        "player_button": "FF000000",
+        "player_buttonActive": "FF007AFF",
+        "chat_recordedVoiceBackground": "FF007AFF",
+        "chat_recordedVoiceDarkerBackground": "FF0062CC",
+        "chat_recordedVoiceProgress": "FFB3D7FF",
+        "chat_recordedVoiceProgressInner": "FFFFFFFF",
+        "chat_recordedVoicePlayPause": "FFFFFFFF",
+        "chat_recordedVoiceDot": "FFFF3B30",
+        "chat_recordVoiceCancel": "FF8E8E93",
+        "chat_messagePanelVoiceDelete": "FF8E8E93",
+        "chat_messagePanelVoiceDuration": "FFFFFFFF",
     }
     for key, value in ios_shared.items():
         light_palette.setdefault(key, value)
@@ -7034,6 +7074,44 @@ public class RazLockActivity extends BaseFragment {
     elif "MIMETYPE_VIDEO_HEVC" not in round_codec:
         raise RuntimeError("Could not add HEVC fallback to the round-video encoder")
     round_codec_path.write_text(round_codec, encoding="utf-8")
+
+    # Telegram iOS page transitions: a slightly longer, eased push/pop with a wider
+    # horizontal slide for both the incoming and outgoing screens.
+    layout_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBarLayout.java"
+    layout_source = layout_path.read_text(encoding="utf-8")
+    transition_patches = (
+        (
+            "                float duration = preview && open ? 190.0f : 150.0f;",
+            "                float duration = preview && open ? 190.0f : (open ? 300.0f : 280.0f);",
+            "iOS page transition duration",
+        ),
+        (
+            "                    interpolated = decelerateInterpolator.getInterpolation(animationProgress);",
+            "                    interpolated = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(animationProgress);",
+            "iOS page transition easing",
+        ),
+        (
+            "                        containerView.setTranslationX(dp(48) * (1.0f - interpolated));",
+            "                        containerView.setTranslationX(dp(96) * (1.0f - interpolated));",
+            "iOS page open slide distance",
+        ),
+        (
+            "                        containerViewBack.setTranslationX(dp(48) * interpolated);",
+            "                        containerViewBack.setTranslationX(dp(96) * interpolated);",
+            "iOS page close slide distance",
+        ),
+        (
+            "                        containerView.setTranslationX(48.0f);",
+            "                        containerView.setTranslationX(96.0f);",
+            "iOS page open start offset",
+        ),
+    )
+    for old_value, new_value, label in transition_patches:
+        if old_value in layout_source:
+            layout_source = layout_source.replace(old_value, new_value, 1)
+        elif new_value not in layout_source:
+            raise RuntimeError("Could not apply " + label)
+    layout_path.write_text(layout_source, encoding="utf-8")
 
     icon_src = ROOT / "assets/icons/raz_launcher.xml"
     icon_dst = upstream / "TMessagesProj/src/main/res/drawable/raz_launcher.xml"
