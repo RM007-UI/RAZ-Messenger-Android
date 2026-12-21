@@ -935,29 +935,55 @@ def main() -> int:
         theme_java = theme_java.replace(accent_call_anchor, accent_call_replacement, 1)
     theme_java_path.write_text(theme_java, encoding="utf-8")
 
-    # Telegram iOS message shapes: large rounded bubbles with tighter grouped-message joins.
+    # Telegram iOS message shapes: every bubble radius comes from the shared iOS design
+    # tokens (RazIos): user setting clamped to 8..16 (default 16), grouped corners merged
+    # at 7pt, and the same values for shadows, media and highlight paths.
     bubble_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/MessageDrawable.java"
     bubble_source = bubble_path.read_text(encoding="utf-8")
+    if "import org.telegram.ui.Components.RazIos;" not in bubble_source:
+        bubble_source = one(
+            r'(import org\.telegram\.ui\.Components\.MotionBackgroundDrawable;\n)',
+            r'\1import org.telegram.ui.Components.RazIos;\n',
+            bubble_source,
+            "MessageDrawable RazIos import",
+        )
     bubble_source, count = re.subn(
         r'newRad = dp\(SharedConfig\.bubbleRadius\);',
-        'newRad = dp(Math.max(20, SharedConfig.bubbleRadius));',
+        'newRad = RazIos.bubbleRadius(SharedConfig.bubbleRadius);',
         bubble_source,
-        count=1,
     )
-    if count != 1:
-        raise RuntimeError("Could not locate the cached message bubble radius")
+    if count != 2:
+        raise RuntimeError(f"Expected cached and shadow message bubble radius paths; found {count}")
     radius_pattern = (
         r'(?m)^([ \t]*)rad = dp\(SharedConfig\.bubbleRadius\);\n'
         r'\1nearRad = dp\(Math\.min\(6, SharedConfig\.bubbleRadius\)\);'
     )
     bubble_source, count = re.subn(
         radius_pattern,
-        lambda match: match.group(1) + 'rad = dp(Math.max(20, SharedConfig.bubbleRadius));\n'
-            + match.group(1) + 'nearRad = dp(8);',
+        lambda match: match.group(1) + 'rad = RazIos.bubbleRadius(SharedConfig.bubbleRadius);\n'
+            + match.group(1) + 'nearRad = RazIos.bubbleMergedRadius(SharedConfig.bubbleRadius);',
         bubble_source,
     )
-    if count < 2:
+    if count != 2:
         raise RuntimeError(f"Expected both standard message bubble radius paths; found {count}")
+    for old_value, new_value, expected in (
+        (
+            "rad = AndroidUtilities.lerp(dp(SharedConfig.bubbleRadius), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            "rad = AndroidUtilities.lerp(RazIos.bubbleRadius(SharedConfig.bubbleRadius), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            2,
+        ),
+        (
+            "nearRad = AndroidUtilities.lerp(dp(Math.min(6, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            "nearRad = AndroidUtilities.lerp(RazIos.bubbleMergedRadius(SharedConfig.bubbleRadius), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            2,
+        ),
+        ("nearRad = dp(6);", "nearRad = RazIos.bubbleMergedRadius(SharedConfig.bubbleRadius);", 2),
+        ("int smallRad = dp(6);", "int smallRad = RazIos.bubbleMergedRadius(SharedConfig.bubbleRadius);", 2),
+    ):
+        found = bubble_source.count(old_value)
+        if found != expected:
+            raise RuntimeError(f"Expected {expected} occurrences of {old_value[:56]!r}; found {found}")
+        bubble_source = bubble_source.replace(old_value, new_value)
     bubble_path.write_text(bubble_source, encoding="utf-8")
 
     # iOS chat typography: 17sp message text by default (Telegram uses 16sp).
@@ -975,7 +1001,33 @@ def main() -> int:
         shared_config = shared_config.replace(old_font_pref, new_font_pref)
     elif new_font_pref not in shared_config:
         raise RuntimeError("Could not set the iOS default message font preference")
+    # iOS bubble corners: 8..16 setting range with a 16 default.
+    old_bubble_default = "public static int bubbleRadius = 17;"
+    new_bubble_default = "public static int bubbleRadius = 16;"
+    if old_bubble_default in shared_config:
+        shared_config = shared_config.replace(old_bubble_default, new_bubble_default, 1)
+    elif new_bubble_default not in shared_config:
+        raise RuntimeError("Could not set the iOS default bubble radius")
+    old_bubble_pref = 'bubbleRadius = preferences.getInt("bubbleRadius", 17);'
+    new_bubble_pref = 'bubbleRadius = Math.max(8, Math.min(16, preferences.getInt("bubbleRadius", 16)));'
+    if old_bubble_pref in shared_config:
+        shared_config = shared_config.replace(old_bubble_pref, new_bubble_pref, 1)
+    elif new_bubble_pref not in shared_config:
+        raise RuntimeError("Could not clamp the iOS bubble radius preference")
     shared_config_path.write_text(shared_config, encoding="utf-8")
+
+    # iOS bubble radius control: keep the slider in the iOS 8..16 range.
+    theme_activity_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ThemeActivity.java"
+    theme_activity = theme_activity_path.read_text(encoding="utf-8")
+    old_radius_range = "        private int startRadius = 0;\n        private int endRadius = 17;"
+    new_radius_range = "        private int startRadius = 8;\n        private int endRadius = 16;"
+    if old_radius_range in theme_activity:
+        theme_activity = theme_activity.replace(old_radius_range, new_radius_range, 1)
+    elif new_radius_range not in theme_activity:
+        raise RuntimeError("Could not clamp the iOS bubble radius setting range")
+    if "SharedConfig.bubbleRadius != 17" in theme_activity:
+        theme_activity = theme_activity.replace("SharedConfig.bubbleRadius != 17", "SharedConfig.bubbleRadius != 16")
+    theme_activity_path.write_text(theme_activity, encoding="utf-8")
 
     # Give the input row the iOS-style translucent capsule surface and cool hairline border.
     # The existing send/attachment/emoji handlers and layout remain intact.
@@ -1246,11 +1298,7 @@ def main() -> int:
 
     # RAZ iOS private chat screen port: header, bubbles, replies, dates and input.
     # Online/typing status uses the iOS system blue (key_chat_status from the palette).
-    raz_ios_patch(ui_root / "ActionBar/MessageDrawable.java", (
-        ("newRad = dp(Math.max(20, SharedConfig.bubbleRadius));", "newRad = dp(Math.max(22, SharedConfig.bubbleRadius));"),
-        ("rad = dp(Math.max(20, SharedConfig.bubbleRadius));", "rad = dp(Math.max(22, SharedConfig.bubbleRadius));", 0),
-        ("nearRad = dp(8);", "nearRad = dp(9);", 0),
-    ), "private chat message bubbles")
+    # Bubble geometry comes from the shared iOS tokens (RazIos) set in the pass above.
     raz_ios_patch(ui_root / "ActionBar/Theme.java", (
         ("chat_timePaint.setTextSize(dp(12));", "chat_timePaint.setTextSize(dp(13));"),
     ), "private chat message time")
@@ -1284,18 +1332,6 @@ def main() -> int:
 
     # RAZ iOS private chat complete pass: unify bubble geometry, compact reaction pills,
     # reply preview typography, send circle, message menu rows and the floating date.
-    raz_ios_patch(ui_root / "ActionBar/MessageDrawable.java", (
-        (
-            "int newRad = dp(SharedConfig.bubbleRadius);",
-            "int newRad = dp(Math.max(22, SharedConfig.bubbleRadius));",
-        ),
-        (
-            "nearRad = AndroidUtilities.lerp(dp(Math.min(6, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
-            "nearRad = AndroidUtilities.lerp(dp(Math.min(9, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
-            0,
-        ),
-        ("int smallRad = dp(6);", "int smallRad = dp(8);", 0),
-    ), "private chat bubble geometry")
     raz_ios_patch(ui_root / "Components/Reactions/ReactionsLayoutInBubble.java", (
         ("button.height = dp(26);", "button.height = dp(24);", 0),
         ("button.avatarsDrawable.height = dp(26);", "button.avatarsDrawable.height = dp(24);"),
@@ -2399,6 +2435,459 @@ public class RazGlassDrawable extends Drawable {
     @Override
     public void setColorFilter(ColorFilter colorFilter) {
         fillPaint.setColorFilter(colorFilter);
+        invalidateSelf();
+    }
+
+    @Override
+    public int getOpacity() {
+        return PixelFormat.TRANSLUCENT;
+    }
+}
+''', encoding="utf-8")
+
+    (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
+
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.util.TypedValue;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.ActionBar.Theme;
+
+/**
+ * Shared Telegram iOS design tokens and small helpers for RAZ.
+ * Every iOS-style screen uses these values so spacing, radius, type and motion stay
+ * consistent across the redesign phases.
+ */
+public final class RazIos {
+    private RazIos() {
+    }
+
+    // Navigation and chrome (dp).
+    public static final int NAV_BAR_HEIGHT_DP = 44;
+    public static final int NAV_LARGE_TITLE_HEIGHT_DP = 60;
+    public static final int SEARCH_FIELD_HEIGHT_DP = 44;
+    public static final int SEARCH_FIELD_GLASS_HEIGHT_DP = 54;
+
+    // Chat list.
+    public static final int CHAT_AVATAR_SIZE_DP = 34;
+    public static final int CHAT_AVATAR_INSET_DP = 7;
+    public static final int CHAT_AVATAR_GAP_DP = 10;
+
+    // Message bubbles. The iOS bubble setting is clamped to 8..16; grouped corners
+    // merge at 7 and compact media bubbles use 15.
+    public static final int BUBBLE_RADIUS_MIN_DP = 8;
+    public static final int BUBBLE_RADIUS_MAX_DP = 16;
+    public static final int BUBBLE_RADIUS_DEFAULT_DP = 16;
+    public static final int BUBBLE_MERGED_RADIUS_DP = 7;
+    public static final int BUBBLE_COMPACT_RADIUS_DP = 15;
+    public static final int BUBBLE_REPLY_RADIUS_DP = 8;
+
+    // Compose bar.
+    public static final int SEND_BUTTON_SIZE_DP = 34;
+    public static final int SEND_CAPSULE_HEIGHT_DP = 40;
+    public static final int COMPOSE_FIELD_RESERVED_DP = 46;
+    public static final int COMPOSE_FIELD_RADIUS_DP = 20;
+
+    // Menus, sheets and alerts.
+    public static final int MENU_ICON_SIZE_DP = 30;
+    public static final int MENU_CORNER_RADIUS_DP = 16;
+    public static final int MENU_ROW_HEIGHT_DP = 50;
+    public static final int SHEET_CORNER_RADIUS_DP = 16;
+    public static final int ALERT_WIDTH_DP = 270;
+    public static final int ALERT_CORNER_RADIUS_DP = 14;
+    public static final float SHEET_DIM_ALPHA = 0.5f;
+
+    // Typography (sp; Telegram draws text with dp-sized paint).
+    public static final float MESSAGE_TEXT_SIZE_SP = 17f;
+    public static final float MESSAGE_TIME_SIZE_SP = 13f;
+    public static final float DATE_PILL_SIZE_SP = 13f;
+    public static final float REPLY_TEXT_SIZE_SP = 15f;
+    public static final float CHAT_LIST_NAME_SIZE_SP = 17f;
+    public static final float CHAT_LIST_PREVIEW_SIZE_SP = 15f;
+    public static final float CHAT_LIST_TIME_SIZE_SP = 13f;
+    public static final float SECTION_HEADER_SIZE_SP = 13f;
+    public static final float NAV_TITLE_SIZE_SP = 17f;
+    public static final float NAV_LARGE_TITLE_SIZE_SP = 22f;
+    public static final float NAV_SUBTITLE_SIZE_SP = 13f;
+    public static final float SEARCH_TEXT_SIZE_SP = 17f;
+    public static final float MENU_ROW_SIZE_SP = 17f;
+    public static final float SHEET_TITLE_SIZE_SP = 20f;
+    public static final float SETTINGS_ROW_SIZE_SP = 17f;
+    public static final float PROFILE_NAME_SIZE_SP = 27f;
+    public static final float PROFILE_STATUS_SIZE_SP = 15f;
+    public static final float INPUT_TEXT_SIZE_SP = 17f;
+    public static final float UNREAD_CAPSULE_SIZE_SP = 13f;
+    public static final float ALERT_TITLE_SIZE_SP = 17f;
+    public static final float ALERT_BUTTON_SIZE_SP = 17f;
+
+    // Motion (seconds).
+    public static final float NAV_TRANSITION_SECONDS = 0.3f;
+    public static final float MENU_ANIMATION_SECONDS = 0.33f;
+    public static final float INPUT_PANEL_SECONDS = 0.4f;
+    public static final float ATTACH_PANEL_SECONDS = 0.5f;
+
+    // iOS system colors.
+    public static final int SYSTEM_BLUE_LIGHT = 0xFF007AFF;
+    public static final int SYSTEM_BLUE_DARK = 0xFF0A84FF;
+    public static final int SYSTEM_GREEN_LIGHT = 0xFF34C759;
+    public static final int SYSTEM_GREEN_DARK = 0xFF30D158;
+    public static final int SYSTEM_RED_LIGHT = 0xFFFF3B30;
+    public static final int SYSTEM_RED_DARK = 0xFFFF453A;
+    public static final int SYSTEM_ORANGE_LIGHT = 0xFFFF9500;
+    public static final int SYSTEM_ORANGE_DARK = 0xFFFF9F0A;
+    public static final int SYSTEM_GRAY_LIGHT = 0xFF8E8E93;
+    public static final int SYSTEM_GRAY_DARK = 0xFF98989E;
+    public static final int GROUPED_BACKGROUND_LIGHT = 0xFFF2F2F7;
+    public static final int GROUPED_BACKGROUND_DARK = 0xFF000000;
+    public static final int CARD_BACKGROUND_LIGHT = 0xFFFFFFFF;
+    public static final int CARD_BACKGROUND_DARK = 0xFF1C1C1E;
+    public static final int CARD_SECONDARY_LIGHT = 0xFFF2F2F7;
+    public static final int CARD_SECONDARY_DARK = 0xFF2C2C2E;
+    public static final int SEPARATOR_LIGHT = 0xFFC6C6C8;
+    public static final int SEPARATOR_DARK = 0xFF38383A;
+    public static final int LABEL_LIGHT = 0xFF000000;
+    public static final int LABEL_DARK = 0xFFFFFFFF;
+    public static final int SECONDARY_LABEL_LIGHT = 0x993C3C43;
+    public static final int SECONDARY_LABEL_DARK = 0x99EBEBF5;
+
+    private static boolean isDark() {
+        return Theme.isCurrentThemeDark();
+    }
+
+    public static int color(int light, int dark) {
+        return isDark() ? dark : light;
+    }
+
+    public static int accent() {
+        return color(SYSTEM_BLUE_LIGHT, SYSTEM_BLUE_DARK);
+    }
+
+    public static int positive() {
+        return color(SYSTEM_GREEN_LIGHT, SYSTEM_GREEN_DARK);
+    }
+
+    public static int destructive() {
+        return color(SYSTEM_RED_LIGHT, SYSTEM_RED_DARK);
+    }
+
+    public static int warning() {
+        return color(SYSTEM_ORANGE_LIGHT, SYSTEM_ORANGE_DARK);
+    }
+
+    public static int groupedBackground() {
+        return color(GROUPED_BACKGROUND_LIGHT, GROUPED_BACKGROUND_DARK);
+    }
+
+    public static int cardBackground() {
+        return color(CARD_BACKGROUND_LIGHT, CARD_BACKGROUND_DARK);
+    }
+
+    public static int cardSecondaryBackground() {
+        return color(CARD_SECONDARY_LIGHT, CARD_SECONDARY_DARK);
+    }
+
+    public static int separator() {
+        return color(SEPARATOR_LIGHT, SEPARATOR_DARK);
+    }
+
+    public static int label() {
+        return color(LABEL_LIGHT, LABEL_DARK);
+    }
+
+    public static int secondaryLabel() {
+        return color(SECONDARY_LABEL_LIGHT, SECONDARY_LABEL_DARK);
+    }
+
+    public static int clampBubbleRadius(int settingDp) {
+        return Math.max(BUBBLE_RADIUS_MIN_DP, Math.min(BUBBLE_RADIUS_MAX_DP, settingDp));
+    }
+
+    public static int bubbleRadius(int settingDp) {
+        return AndroidUtilities.dp(clampBubbleRadius(settingDp));
+    }
+
+    public static int bubbleMergedRadius(int settingDp) {
+        return AndroidUtilities.dp(Math.min(BUBBLE_MERGED_RADIUS_DP, clampBubbleRadius(settingDp)));
+    }
+
+    public static int compactBubbleRadius(int settingDp) {
+        return AndroidUtilities.dp(Math.min(BUBBLE_COMPACT_RADIUS_DP, clampBubbleRadius(settingDp)));
+    }
+
+    public static void applyTextSize(TextView view, float sizeSp) {
+        if (view != null) {
+            view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeSp);
+        }
+    }
+
+    public static void applyTextStyle(TextView view, float sizeSp, int color, boolean bold) {
+        if (view == null) {
+            return;
+        }
+        view.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeSp);
+        if (color != 0) {
+            view.setTextColor(color);
+        }
+        view.setTypeface(bold ? AndroidUtilities.bold() : null);
+    }
+
+    public static void applyTextPaint(Paint paint, float sizeSp, int color, boolean bold) {
+        if (paint == null) {
+            return;
+        }
+        paint.setTextSize(AndroidUtilities.dp(sizeSp));
+        if (color != 0) {
+            paint.setColor(color);
+        }
+        paint.setTypeface(bold ? AndroidUtilities.bold() : null);
+    }
+
+    public static int millis(float seconds) {
+        return Math.max(1, Math.round(seconds * 1000f));
+    }
+
+    public static int navTransitionMillis() {
+        return millis(NAV_TRANSITION_SECONDS);
+    }
+
+    public static int menuAnimationMillis() {
+        return millis(MENU_ANIMATION_SECONDS);
+    }
+
+    public static int inputPanelMillis() {
+        return millis(INPUT_PANEL_SECONDS);
+    }
+
+    public static int attachPanelMillis() {
+        return millis(ATTACH_PANEL_SECONDS);
+    }
+
+    public static android.view.animation.Interpolator easeOut() {
+        return CubicBezierInterpolator.EASE_OUT_QUINT;
+    }
+
+    public static android.view.animation.Interpolator easeInOut() {
+        return CubicBezierInterpolator.EASE_BOTH;
+    }
+
+    public static android.view.animation.Interpolator spring() {
+        return CubicBezierInterpolator.EASE_OUT_BACK;
+    }
+
+    public static RazGlassDrawable glass(float radiusDp) {
+        return new RazGlassDrawable(AndroidUtilities.dp(radiusDp), AndroidUtilities.dp(0.5f));
+    }
+
+    public static RazGlassDrawable glassPill() {
+        return new RazGlassDrawable(AndroidUtilities.dp(1000f), AndroidUtilities.dp(0.5f));
+    }
+
+    public static RazIosBubbleDrawable bubble(int color, boolean outgoing) {
+        return new RazIosBubbleDrawable(color, outgoing);
+    }
+
+    public static void addRoundRect(Path path, RectF rect, float topLeft, float topRight, float bottomRight, float bottomLeft) {
+        if (path == null || rect == null) {
+            return;
+        }
+        final float limit = Math.min(rect.width(), rect.height()) / 2f;
+        final float tl = Math.max(0f, Math.min(topLeft, limit));
+        final float tr = Math.max(0f, Math.min(topRight, limit));
+        final float br = Math.max(0f, Math.min(bottomRight, limit));
+        final float bl = Math.max(0f, Math.min(bottomLeft, limit));
+        path.addRoundRect(rect, new float[] { tl, tl, tr, tr, br, br, bl, bl }, Path.Direction.CW);
+    }
+}
+''', encoding="utf-8")
+
+    (ui_dir / "Components/RazIosBubbleDrawable.java").write_text(r'''package org.telegram.ui.Components;
+
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+
+import org.telegram.messenger.AndroidUtilities;
+
+/**
+ * Reusable Telegram iOS bubble shape: clamped corner radius, 7pt merged corners for
+ * grouped messages, 15pt compact media corners and an optional bottom tail.
+ */
+public class RazIosBubbleDrawable extends Drawable {
+    public static final int TAIL_NONE = 0;
+    public static final int TAIL_LEFT = 1;
+    public static final int TAIL_RIGHT = 2;
+
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path bodyPath = new Path();
+    private final Path tailPath = new Path();
+    private final RectF rect = new RectF();
+
+    private float radius;
+    private float mergedRadius;
+    private float compactRadius;
+    private boolean compact;
+    private boolean attachedTop;
+    private boolean attachedBottom;
+    private int tail;
+    private int alpha = 255;
+    private float strokeWidth;
+
+    public RazIosBubbleDrawable(int color, boolean outgoing) {
+        this(color, outgoing ? TAIL_RIGHT : TAIL_LEFT);
+    }
+
+    public RazIosBubbleDrawable(int color, int tail) {
+        this.tail = tail;
+        fillPaint.setColor(color);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        setBubbleRadius(RazIos.BUBBLE_RADIUS_DEFAULT_DP);
+    }
+
+    /** Applies the shared 8..16 bubble radius setting and its 7pt/15pt companions. */
+    public RazIosBubbleDrawable setBubbleRadius(int settingDp) {
+        radius = RazIos.bubbleRadius(settingDp);
+        mergedRadius = RazIos.bubbleMergedRadius(settingDp);
+        compactRadius = RazIos.compactBubbleRadius(settingDp);
+        invalidateSelf();
+        return this;
+    }
+
+    public RazIosBubbleDrawable setColor(int color) {
+        fillPaint.setColor(color);
+        fillPaint.setAlpha(alpha);
+        invalidateSelf();
+        return this;
+    }
+
+    public RazIosBubbleDrawable setStroke(int color, float widthDp) {
+        strokeWidth = AndroidUtilities.dp(widthDp);
+        strokePaint.setStrokeWidth(strokeWidth);
+        strokePaint.setColor(color);
+        strokePaint.setAlpha(alpha);
+        invalidateSelf();
+        return this;
+    }
+
+    public RazIosBubbleDrawable setTail(int tail) {
+        this.tail = tail;
+        invalidateSelf();
+        return this;
+    }
+
+    public RazIosBubbleDrawable setCompact(boolean compact) {
+        this.compact = compact;
+        invalidateSelf();
+        return this;
+    }
+
+    /** Marks corners that join adjacent bubbles in a group (7pt instead of the bubble radius). */
+    public RazIosBubbleDrawable setAttached(boolean top, boolean bottom) {
+        attachedTop = top;
+        attachedBottom = bottom;
+        invalidateSelf();
+        return this;
+    }
+
+    private float tailWidth(float outer) {
+        return Math.max(AndroidUtilities.dp(7f), outer * 0.45f);
+    }
+
+    private float tailHeight(float outer) {
+        return Math.max(AndroidUtilities.dp(9f), outer * 0.6f);
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+        rect.set(getBounds());
+        if (rect.width() <= 0f || rect.height() <= 0f) {
+            return;
+        }
+        final float outer = compact ? compactRadius : radius;
+        final float join = mergedRadius;
+        final float tailW = tailWidth(outer);
+        final float tailH = tailHeight(outer);
+        final float inset = strokeWidth / 2f;
+        final float left = rect.left + inset;
+        final float top = rect.top + inset;
+        final float right = rect.right - inset;
+        final float bottom = rect.bottom - inset;
+        final boolean hasTail = tail != TAIL_NONE && bottom - top > tailH * 2f;
+        final float bodyBottom = hasTail ? bottom - tailH : bottom;
+        rect.set(left, top, right, bodyBottom);
+        bodyPath.reset();
+        RazIos.addRoundRect(
+                bodyPath,
+                rect,
+                attachedTop ? join : outer,
+                attachedTop ? join : outer,
+                attachedBottom ? join : outer,
+                attachedBottom ? join : outer
+        );
+        if (hasTail) {
+            tailPath.reset();
+            if (tail == TAIL_RIGHT) {
+                float base = right - outer;
+                tailPath.moveTo(base, bodyBottom);
+                tailPath.cubicTo(base + tailW * 0.25f, bodyBottom + tailH * 0.25f, right + tailW * 0.55f, bottom - tailH * 0.15f, right + tailW, bottom);
+                tailPath.cubicTo(right - tailW * 0.05f, bottom - tailH * 0.2f, right - outer * 0.45f, bodyBottom + tailH * 0.55f, base, bodyBottom);
+                tailPath.close();
+            } else {
+                float base = left + outer;
+                tailPath.moveTo(base, bodyBottom);
+                tailPath.cubicTo(base - tailW * 0.25f, bodyBottom + tailH * 0.25f, left - tailW * 0.55f, bottom - tailH * 0.15f, left - tailW, bottom);
+                tailPath.cubicTo(left + tailW * 0.05f, bottom - tailH * 0.2f, left + outer * 0.45f, bodyBottom + tailH * 0.55f, base, bodyBottom);
+                tailPath.close();
+            }
+            if (strokeWidth > 0f) {
+                canvas.drawPath(tailPath, strokePaint);
+            }
+            canvas.drawPath(tailPath, fillPaint);
+        }
+        canvas.drawPath(bodyPath, fillPaint);
+        if (strokeWidth > 0f) {
+            canvas.drawPath(bodyPath, strokePaint);
+        }
+    }
+
+    @Override
+    public void getOutline(Outline outline) {
+        rect.set(getBounds());
+        if (rect.width() <= 0f || rect.height() <= 0f) {
+            outline.setEmpty();
+            return;
+        }
+        final float outer = compact ? compactRadius : radius;
+        final boolean hasTail = tail != TAIL_NONE;
+        final float bottom = hasTail ? rect.bottom - tailHeight(outer) : rect.bottom;
+        outline.setRoundRect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(bottom), outer);
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+        this.alpha = alpha;
+        fillPaint.setAlpha(alpha);
+        strokePaint.setAlpha(alpha);
+        invalidateSelf();
+    }
+
+    @Override
+    public int getAlpha() {
+        return alpha;
+    }
+
+    @Override
+    public void setColorFilter(ColorFilter colorFilter) {
+        fillPaint.setColorFilter(colorFilter);
+        strokePaint.setColorFilter(colorFilter);
         invalidateSelf();
     }
 
