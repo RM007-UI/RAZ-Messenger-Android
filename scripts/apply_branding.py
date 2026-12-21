@@ -587,6 +587,7 @@ def main() -> int:
         "chat_serviceBackgroundSelected": "E62C2C2E",
         "chat_serviceText": "FF8E8E93",
         "chat_serviceLink": "FF0A84FF",
+        "chat_status": "FF0A84FF",
         "chat_unreadMessagesStartBackground": "FF0A84FF",
         "chat_unreadMessagesStartText": "FFFFFFFF",
         "chat_unreadMessagesStartArrowIcon": "FFFFFFFF",
@@ -762,13 +763,14 @@ def main() -> int:
         "chat_serviceBackgroundSelected": "E6DCDCE2",
         "chat_serviceText": "FF6D6D72",
         "chat_serviceLink": "FF007AFF",
+        "chat_status": "FF007AFF",
         "chat_unreadMessagesStartBackground": "FF007AFF",
         "chat_unreadMessagesStartText": "FFFFFFFF",
         "chat_unreadMessagesStartArrowIcon": "FFFFFFFF",
-        "chat_wallpaper": "FFF2F6FC",
-        "chat_wallpaper_gradient_to": "FFE7F1FF",
-        "key_chat_wallpaper_gradient_to2": "FFF2F6FC",
-        "key_chat_wallpaper_gradient_to3": "FFFFFFFF",
+        "chat_wallpaper": "FFE9F2FF",
+        "chat_wallpaper_gradient_to": "FFDCE9FF",
+        "key_chat_wallpaper_gradient_to2": "FFE9F2FF",
+        "key_chat_wallpaper_gradient_to3": "FFF5FAFF",
         "chat_wallpaper_gradient_rotation": "60",
         "chat_selectedBackground": "14007AFF",
         "chat_attachIcon": "FF8E8E93",
@@ -1241,6 +1243,44 @@ def main() -> int:
 
     raz_write_chime(raw_dir / "sound_out.wav", ((1318.5, 0.15, 0.5), (1760.0, 0.22, 0.45)))
     raz_write_chime(raw_dir / "sound_in.wav", ((1760.0, 0.14, 0.45), (1318.5, 0.22, 0.45)))
+
+    # RAZ iOS private chat screen port: header, bubbles, replies, dates and input.
+    # Online/typing status uses the iOS system blue (key_chat_status from the palette).
+    raz_ios_patch(ui_root / "ActionBar/MessageDrawable.java", (
+        ("newRad = dp(Math.max(20, SharedConfig.bubbleRadius));", "newRad = dp(Math.max(22, SharedConfig.bubbleRadius));"),
+        ("rad = dp(Math.max(20, SharedConfig.bubbleRadius));", "rad = dp(Math.max(22, SharedConfig.bubbleRadius));", 0),
+        ("nearRad = dp(8);", "nearRad = dp(9);", 0),
+    ), "private chat message bubbles")
+    raz_ios_patch(ui_root / "ActionBar/Theme.java", (
+        ("chat_timePaint.setTextSize(dp(12));", "chat_timePaint.setTextSize(dp(13));"),
+    ), "private chat message time")
+
+    # iOS reply quote: a thicker rounded accent bar next to the quoted message.
+    raz_ios_patch(ui_root / "Components/ReplyMessageLine.java", (
+        ("final float lineRight = rect.left + Math.max(dp(3), dp(2 * rad));", "final float lineRight = rect.left + Math.max(dp(4), dp(2 * rad));"),
+        ("canvas.clipRect(rectF.left, rectF.top, rectF.left + dp(3), rectF.bottom);", "canvas.clipRect(rectF.left, rectF.top, rectF.left + dp(4), rectF.bottom);", 0),
+    ), "reply quote bar")
+
+    # iOS date pills: compact 13sp bold capsule text for day separators and the floating date.
+    chat_action_cell_path = ui_root / "Cells/ChatActionCell.java"
+    chat_action_cell = chat_action_cell_path.read_text(encoding="utf-8")
+    old_date_paint = (
+        "        TextPaint paint;\n"
+        "        if (isMessageActionSuggestedPostApproval() || currentMessageObject != null && (currentMessageObject.type == MessageObject.TYPE_GIFT_OFFER_REJECTED || currentMessageObject.type == MessageObject.TYPE_SHARING_OFFER)) {\n"
+    )
+    new_date_paint = (
+        "        TextPaint paint;\n"
+        "        if (currentMessageObject != null && (currentMessageObject.isDateObject || currentMessageObject.type == MessageObject.TYPE_DATE) || currentMessageObject == null && customDate != 0) {\n"
+        "            paint = new TextPaint((TextPaint) getThemedPaint(Theme.key_paint_chatActionText2));\n"
+        "            paint.setTextSize(dp(13));\n"
+        "            paint.setTypeface(AndroidUtilities.bold());\n"
+        "        } else if (isMessageActionSuggestedPostApproval() || currentMessageObject != null && (currentMessageObject.type == MessageObject.TYPE_GIFT_OFFER_REJECTED || currentMessageObject.type == MessageObject.TYPE_SHARING_OFFER)) {\n"
+    )
+    if old_date_paint in chat_action_cell:
+        chat_action_cell = chat_action_cell.replace(old_date_paint, new_date_paint, 1)
+    elif new_date_paint not in chat_action_cell:
+        raise RuntimeError("Could not restyle iOS date pills in ChatActionCell")
+    chat_action_cell_path.write_text(chat_action_cell, encoding="utf-8")
 
     # iOS navigation typography, sheets, context menus and alert corners.
     action_bar_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
