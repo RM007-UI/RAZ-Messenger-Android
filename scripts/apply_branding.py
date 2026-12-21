@@ -1282,6 +1282,47 @@ def main() -> int:
         raise RuntimeError("Could not restyle iOS date pills in ChatActionCell")
     chat_action_cell_path.write_text(chat_action_cell, encoding="utf-8")
 
+    # RAZ iOS private chat complete pass: unify bubble geometry, compact reaction pills,
+    # reply preview typography, send circle, message menu rows and the floating date.
+    raz_ios_patch(ui_root / "ActionBar/MessageDrawable.java", (
+        (
+            "int newRad = dp(SharedConfig.bubbleRadius);",
+            "int newRad = dp(Math.max(22, SharedConfig.bubbleRadius));",
+        ),
+        (
+            "nearRad = AndroidUtilities.lerp(dp(Math.min(6, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            "nearRad = AndroidUtilities.lerp(dp(Math.min(9, SharedConfig.bubbleRadius)), Math.min(bounds.width(), bounds.height()) / 2, overrideRounding);",
+            0,
+        ),
+        ("int smallRad = dp(6);", "int smallRad = dp(8);", 0),
+    ), "private chat bubble geometry")
+    raz_ios_patch(ui_root / "Components/Reactions/ReactionsLayoutInBubble.java", (
+        ("button.height = dp(26);", "button.height = dp(24);", 0),
+        ("button.avatarsDrawable.height = dp(26);", "button.avatarsDrawable.height = dp(24);"),
+        ("currentY += button.height + dp(4);", "currentY += button.height + dp(5);"),
+        ("currentX += button.width + dp(4);", "currentX += button.width + dp(5);"),
+        ("height = currentY + (reactionButtons.size() == 0 ? 0 : dp(26));", "height = currentY + (reactionButtons.size() == 0 ? 0 : dp(24));"),
+        ("textPaint.setTextSize(dp(12));", "textPaint.setTextSize(dp(13));"),
+    ), "private chat reaction pills")
+    raz_ios_patch(ui_root / "Components/ChatReplyContainer.java", (
+        ("            name.setTextSize(14);", "            name.setTextSize(15);"),
+        ("            obj.setTextSize(14);", "            obj.setTextSize(15);"),
+        ("            objHint.setTextSize(14);", "            objHint.setTextSize(15);"),
+        ("            image.setRoundRadius(dp(6));", "            image.setRoundRadius(dp(8));"),
+    ), "private chat reply preview")
+    raz_ios_patch(ui_root / "Components/ChatActivityEnterView.java", (
+        ("            return getMeasuredHeight() - dp(8);", "            return getMeasuredHeight() - dp(10);", 0),
+    ), "private chat send button circle")
+    raz_ios_patch(ui_root / "ActionBar/ActionBarMenuSubItem.java", (
+        ("    private int itemHeight = 48;", "    private int itemHeight = 50;"),
+    ), "private chat message menu rows")
+    raz_ios_patch(ui_root / "ChatActivity.java", (
+        (
+            "        return createMenuTextOption(context, resourcesProvider, text, 14);",
+            "        return createMenuTextOption(context, resourcesProvider, text, 15);",
+        ),
+    ), "private chat message menu hint")
+
     # iOS navigation typography, sheets, context menus and alert corners.
     action_bar_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
     action_bar = action_bar_path.read_text(encoding="utf-8")
