@@ -1324,6 +1324,13 @@ def main() -> int:
         "menu_videocall.xml": (24, "M3.5,7 C3.5,5.6 4.6,4.5 6,4.5 L13,4.5 C14.4,4.5 15.5,5.6 15.5,7 L15.5,17 C15.5,18.4 14.4,19.5 13,19.5 L6,19.5 C4.6,19.5 3.5,18.4 3.5,17 Z M15.5,10.2 L20.5,7 L20.5,17 L15.5,13.8 Z"),
         "outline_attach_camera_24.xml": (24, "M4,8 C4,6.6 5.1,5.5 6.5,5.5 L8.2,5.5 L9.3,3.8 C9.6,3.3 10.1,3 10.7,3 L13.3,3 C13.9,3 14.4,3.3 14.7,3.8 L15.8,5.5 L17.5,5.5 C18.9,5.5 20,6.6 20,8 L20,17.5 C20,18.9 18.9,20 17.5,20 L6.5,20 C5.1,20 4,18.9 4,17.5 Z M12,9.2 A3.6,3.6 0 1 0 12,16.4 A3.6,3.6 0 1 0 12,9.2 Z"),
         "mini_attach.xml": (16, "M17.5,8 L9,16.5 C8,17.5 6.4,17.5 5.4,16.5 C4.4,15.5 4.4,13.9 5.4,12.9 L14.8,3.5 C16.4,1.9 19,1.9 20.6,3.5 C22.2,5.1 22.2,7.7 20.6,9.3 L11.7,18.2 C9.4,20.5 5.8,20.5 3.5,18.2 C1.2,15.9 1.2,12.3 3.5,10 L11.2,2.3"),
+        # Phase 9: more in-app symbols (search, reply, folder add, stories camera, call add).
+        "outline_header_search.xml": (24, "M10.5,4.2 C14,4.2 16.8,7 16.8,10.5 C16.8,14 14,16.8 10.5,16.8 C7,16.8 4.2,14 4.2,10.5 C4.2,7 7,4.2 10.5,4.2 Z M15.6,15.6 L20,20"),
+        "outline_search_1_24.xml": (24, "M10.5,4.2 C14,4.2 16.8,7 16.8,10.5 C16.8,14 14,16.8 10.5,16.8 C7,16.8 4.2,14 4.2,10.5 C4.2,7 7,4.2 10.5,4.2 Z M15.6,15.6 L20,20"),
+        "menu_reply.xml": (24, "M9.5,14.5 L4.5,9.5 L9.5,4.5 M4.5,9.5 H14 C17.3,9.5 20,12.2 20,15.5 V20"),
+        "menu_album_add.xml": (24, "M3.5,7.5 C3.5,6.4 4.4,5.5 5.5,5.5 H9 L11,7.5 H18.5 C19.6,7.5 20.5,8.4 20.5,9.5 V17.5 C20.5,18.6 19.6,19.5 18.5,19.5 H5.5 C4.4,19.5 3.5,18.6 3.5,17.5 Z M12,11.2 V15.8 M9.7,13.5 H14.3"),
+        "outline_fab_story_24.xml": (24, "M4,8 C4,6.6 5.1,5.5 6.5,5.5 L8.2,5.5 L9.3,3.8 C9.6,3.3 10.1,3 10.7,3 L13.3,3 C13.9,3 14.4,3.3 14.7,3.8 L15.8,5.5 L17.5,5.5 C18.9,5.5 20,6.6 20,8 L20,17.5 C20,18.9 18.9,20 17.5,20 L6.5,20 C5.1,20 4,18.9 4,17.5 Z M12,9.2 A3.6,3.6 0 1 0 12,16.4 A3.6,3.6 0 1 0 12,9.2 Z"),
+        "menu_call_create.xml": (24, "M6.6,3.5 L9,3.5 C9.4,3.5 9.75,3.78 9.85,4.17 L10.55,7.3 C10.64,7.7 10.5,8.1 10.2,8.4 L8.6,10 C9.8,12.4 11.6,14.2 14,15.4 L15.6,13.8 C15.9,13.5 16.3,13.36 16.7,13.45 L19.83,14.15 C20.22,14.25 20.5,14.6 20.5,15 L20.5,17.5 C20.5,19.43 18.93,21 17,21 C9.54,21 3,14.46 3,7 C3,5.07 4.57,3.5 6.6,3.5 Z M18.5,2.5 V7.5 M16,5 H21"),
     }
     for icon_name, (icon_size, icon_path) in raz_ios_icons.items():
         icon_xml = (
@@ -1350,25 +1357,107 @@ def main() -> int:
     import struct as raz_struct
     import wave as raz_wave
 
-    def raz_write_chime(raw_path, notes):
+    def raz_write_tones(raw_path, notes, harmonic=0.32, decay_rate=9.0, attack_s=0.006):
+        # Each note is (frequency_hz, duration_s, gain[, gap_after_s]); frequency 0 is a rest.
         sample_rate = 44100
-        frames = bytearray()
-        for freq, duration, gain in notes:
-            total = int(sample_rate * duration)
-            for index in range(total):
-                t = index / sample_rate
-                attack = min(1.0, index / (sample_rate * 0.006))
-                decay = raz_math.exp(-t * 9.0)
-                value = (raz_math.sin(2 * raz_math.pi * freq * t) + 0.32 * raz_math.sin(4 * raz_math.pi * freq * t)) * attack * decay * gain
-                frames.extend(raz_struct.pack("<h", int(max(-1.0, min(1.0, value)) * 32767)))
+        total_duration = sum(note[1] + (note[3] if len(note) > 3 else 0.0) for note in notes)
+        total_frames = int(sample_rate * total_duration)
+        samples = [0.0] * total_frames
+        cursor = 0.0
+        for note in notes:
+            freq, duration, gain = note[0], note[1], note[2]
+            gap = note[3] if len(note) > 3 else 0.0
+            if freq > 0:
+                start = int(sample_rate * cursor)
+                count = int(sample_rate * duration)
+                for index in range(count):
+                    if start + index >= total_frames:
+                        break
+                    t = index / sample_rate
+                    attack = min(1.0, index / (sample_rate * attack_s))
+                    decay = raz_math.exp(-t * decay_rate)
+                    value = (raz_math.sin(2 * raz_math.pi * freq * t) + harmonic * raz_math.sin(4 * raz_math.pi * freq * t)) * attack * decay * gain
+                    samples[start + index] += value
+            cursor += duration + gap
+        frames = b"".join(raz_struct.pack("<h", int(max(-1.0, min(1.0, value)) * 32767)) for value in samples)
         with raz_wave.open(str(raw_path), "wb") as wav_file:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)
             wav_file.setframerate(sample_rate)
-            wav_file.writeframes(bytes(frames))
+            wav_file.writeframes(frames)
+
+    def raz_write_chime(raw_path, notes):
+        raz_write_tones(raw_path, notes)
 
     raz_write_chime(raw_dir / "sound_out.wav", ((1318.5, 0.15, 0.5), (1760.0, 0.22, 0.45)))
     raz_write_chime(raw_dir / "sound_in.wav", ((1760.0, 0.14, 0.45), (1318.5, 0.22, 0.45)))
+
+    # Phase 9: iOS-like call and group sounds. Short soft bell chimes in the same
+    # family as the message tones, written as new raw files so custom ringtones
+    # and the upstream samples stay untouched.
+    # Ringtone: iPhone-style marimba arpeggio that loops cleanly.
+    raz_ringtone_arpeggio = (
+        (659.25, 0.16, 0.42, 0.02), (987.77, 0.16, 0.42, 0.02),
+        (1318.51, 0.18, 0.42, 0.02), (987.77, 0.16, 0.40, 0.02),
+        (659.25, 0.16, 0.42, 0.02), (987.77, 0.16, 0.42, 0.02),
+        (1479.98, 0.18, 0.42, 0.02), (987.77, 0.16, 0.40, 0.02),
+        (0.0, 0.70, 0.0, 0.0),
+    )
+    raz_write_tones(raw_dir / "raz_ios_ringtone.wav", raz_ringtone_arpeggio + raz_ringtone_arpeggio, harmonic=0.22, decay_rate=6.5, attack_s=0.004)
+    # Outgoing ringback: soft single low tone, played every few seconds.
+    raz_write_tones(raw_dir / "raz_ios_ringback.wav", ((440.0, 0.40, 0.30, 2.2),), harmonic=0.18, decay_rate=1.2, attack_s=0.02)
+    # Connecting pulse (direct call).
+    raz_write_tones(raw_dir / "raz_ios_connecting.wav", ((523.25, 0.16, 0.28, 0.50), (523.25, 0.16, 0.28, 0.50)), harmonic=0.2, decay_rate=3.0, attack_s=0.01)
+    # Call ended: two soft descending tones.
+    raz_write_tones(raw_dir / "raz_ios_call_end.wav", ((783.99, 0.14, 0.40, 0.03), (587.33, 0.24, 0.38)), harmonic=0.24, decay_rate=7.0)
+    # Busy: three quick beeps.
+    raz_write_tones(raw_dir / "raz_ios_call_busy.wav", ((480.0, 0.18, 0.36, 0.14), (480.0, 0.18, 0.36, 0.14), (480.0, 0.18, 0.36)), harmonic=0.2, decay_rate=4.0, attack_s=0.01)
+    # Failed: two lower descending tones.
+    raz_write_tones(raw_dir / "raz_ios_call_failed.wav", ((440.0, 0.16, 0.38, 0.04), (349.23, 0.30, 0.36)), harmonic=0.22, decay_rate=5.0)
+    # Push-to-talk granted and voice recording start.
+    raz_write_tones(raw_dir / "raz_ios_allow_talk.wav", ((880.0, 0.10, 0.36, 0.04), (1174.66, 0.16, 0.34)), harmonic=0.22, decay_rate=9.0)
+    raz_write_tones(raw_dir / "raz_ios_record_start.wav", ((1046.5, 0.11, 0.34),), harmonic=0.22, decay_rate=10.0)
+    # Group voice chat: rising chime on join, falling chime on leave, soft pulse while connecting.
+    raz_write_tones(raw_dir / "raz_ios_group_join.wav", ((659.25, 0.12, 0.40, 0.04), (987.77, 0.20, 0.36)), harmonic=0.24, decay_rate=8.0)
+    raz_write_tones(raw_dir / "raz_ios_group_leave.wav", ((987.77, 0.12, 0.40, 0.04), (659.25, 0.20, 0.36)), harmonic=0.24, decay_rate=8.0)
+    raz_write_tones(raw_dir / "raz_ios_group_connecting.wav", ((587.33, 0.15, 0.28, 0.55), (587.33, 0.15, 0.28, 0.55)), harmonic=0.2, decay_rate=3.0, attack_s=0.01)
+
+    # Route the call and group sounds to the new tones and use the iOS-like ringtone
+    # when the user has not selected a custom or system ringtone.
+    vop_service_path = upstream / "TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java"
+    vop_service = vop_service_path.read_text(encoding="utf-8")
+    raz_voip_sounds = (
+        ("R.raw.voip_connecting", "R.raw.raz_ios_connecting"),
+        ("R.raw.voip_ringback", "R.raw.raz_ios_ringback"),
+        ("R.raw.voip_failed", "R.raw.raz_ios_call_failed"),
+        ("R.raw.voip_end", "R.raw.raz_ios_call_end"),
+        ("R.raw.voip_busy", "R.raw.raz_ios_call_busy"),
+        ("R.raw.voicechat_leave", "R.raw.raz_ios_group_leave"),
+        ("R.raw.voicechat_join", "R.raw.raz_ios_group_join"),
+        ("R.raw.voicechat_connecting", "R.raw.raz_ios_group_connecting"),
+        ("R.raw.voip_onallowtalk", "R.raw.raz_ios_allow_talk"),
+        ("R.raw.voip_recordstart", "R.raw.raz_ios_record_start"),
+    )
+    for raz_old_sound, raz_new_sound in raz_voip_sounds:
+        if ("soundPool.load(this, " + raz_old_sound) in vop_service:
+            vop_service = vop_service.replace("soundPool.load(this, " + raz_old_sound, "soundPool.load(this, " + raz_new_sound)
+        elif ("soundPool.load(this, " + raz_new_sound) not in vop_service:
+            raise RuntimeError("Could not route iOS call sound: " + raz_old_sound)
+    raz_old_ringtone = (
+        "\t\t\t\t\tif (notificationUri == null) {\n"
+        "\t\t\t\t\t\tringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);\n"
+        "\t\t\t\t\t\tisDafaultUri = true;\n"
+    )
+    raz_new_ringtone = (
+        "\t\t\t\t\tif (notificationUri == null) {\n"
+        "\t\t\t\t\t\tringtoneUri = Uri.parse(\"android.resource://\" + getPackageName() + \"/\" + R.raw.raz_ios_ringtone);\n"
+        "\t\t\t\t\t\tisDafaultUri = true;\n"
+    )
+    if raz_old_ringtone in vop_service:
+        vop_service = vop_service.replace(raz_old_ringtone, raz_new_ringtone, 1)
+    elif raz_new_ringtone not in vop_service:
+        raise RuntimeError("Could not route iOS default call ringtone")
+    vop_service_path.write_text(vop_service, encoding="utf-8")
 
     # RAZ iOS private chat screen port: header, bubbles, replies, dates and input.
     # Online/typing status uses the iOS system blue (key_chat_status from the palette).
