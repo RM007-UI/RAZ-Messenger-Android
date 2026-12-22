@@ -2754,6 +2754,131 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "list item motion")
 
+    # ------------------------------------------------------------------
+    # Phase 7: deeper Telegram iOS pass for the call screen, stories, the
+    # media viewer and the camera/story recorder. Typography and geometry
+    # move to RazIos tokens: iOS call labels, a larger story header type,
+    # rounder album thumbnails and 17sp media/camera titles.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "VoIPFragment.java", (
+        (
+            "callingUserPhotoViewMini.setRoundRadius(AndroidUtilities.dp(135) / 2);",
+            "callingUserPhotoViewMini.setRoundRadius(AndroidUtilities.dp(" + R + ".CALL_AVATAR_SIZE_DP) / 2);",
+        ),
+        (
+            "callingUserTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 28);",
+            "callingUserTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_NAME_SIZE_SP);",
+        ),
+    ), "call screen avatar and name")
+    raz_ios_patch(ui_dir / "Components/voip/VoIPToggleButton.java", (
+        (
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);",
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_BUTTON_LABEL_SIZE_SP);",
+        ),
+        (
+            "textLayoutContainer.addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, diameter + 6, 0, 0));",
+            "textLayoutContainer.addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, diameter + " + R + ".CALL_BUTTON_LABEL_GAP_DP, 0, 0));",
+        ),
+    ), "call button labels")
+    raz_ios_patch(ui_dir / "Components/voip/VoIpSwitchLayout.java", (
+        (
+            "        currentTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);",
+            "        currentTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_BUTTON_LABEL_SIZE_SP);",
+        ),
+        (
+            "        newTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);",
+            "        newTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_BUTTON_LABEL_SIZE_SP);",
+        ),
+    ), "call switch labels")
+    raz_ios_patch(ui_dir / "Components/voip/VoIPStatusTextView.java", (
+        (
+            "            textView[i].setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);",
+            "            textView[i].setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_STATUS_SIZE_SP);",
+        ),
+        (
+            "        badConnectionTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);",
+            "        badConnectionTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_STATUS_SIZE_SP);",
+        ),
+        (
+            "        reconnectTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);",
+            "        reconnectTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CALL_STATUS_SIZE_SP);",
+        ),
+    ), "call status text")
+    raz_ios_patch(ui_dir / "Components/voip/VoIPTimerView.java", (
+        (
+            "        textPaint.setTextSize(AndroidUtilities.dp(15));",
+            "        textPaint.setTextSize(AndroidUtilities.dp(" + R + ".CALL_STATUS_SIZE_SP));",
+        ),
+    ), "call timer text")
+    raz_ios_patch(ui_dir / "Components/voip/AcceptDeclineView.java", (
+        (
+            "        textPaint.setTextSize(dp(11));",
+            "        textPaint.setTextSize(dp(" + R + ".CALL_BUTTON_LABEL_SIZE_SP));",
+        ),
+    ), "incoming call labels")
+    raz_ios_patch(ui_dir / "Stories/PeerStoriesView.java", (
+        (
+            "            backupImageView.setRoundRadius(dp(16));",
+            "            backupImageView.setRoundRadius(dp(" + R + ".STORY_HEADER_AVATAR_RADIUS_DP));",
+        ),
+        (
+            "            titleView.setTextSize(14);",
+            "            titleView.setTextSize((int) " + R + ".STORY_HEADER_NAME_SIZE_SP);",
+        ),
+        (
+            "                subtitleView[a].setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);",
+            "                subtitleView[a].setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".STORY_HEADER_SUBTITLE_SIZE_SP);",
+        ),
+    ), "story header type and avatar")
+    raz_ios_patch(ui_dir / "Stories/StoriesIntro.java", (
+        (
+            "        header.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);",
+            "        header.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".STORY_INTRO_TITLE_SIZE_SP);",
+        ),
+        (
+            "        subHeader.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        subHeader.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".STORY_INTRO_SUBTITLE_SIZE_SP);",
+        ),
+    ), "stories intro type")
+    raz_ios_patch(ui_dir / "PhotoViewer.java", (
+        (
+            "        docNameTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);",
+            "        docNameTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".MEDIA_DOC_NAME_SIZE_SP);",
+        ),
+        (
+            "        doneButtonFullWidth.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);",
+            "        doneButtonFullWidth.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".MEDIA_ACTION_BUTTON_SIZE_SP);",
+        ),
+        (
+            "        videoAvatarTooltip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        videoAvatarTooltip.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".MEDIA_TOOLTIP_SIZE_SP);",
+        ),
+    ), "media viewer typography")
+    raz_ios_patch(ui_dir / "Stories/recorder/GalleryListView.java", (
+        (
+            "        dropDown.setTextSize(!AndroidUtilities.isTablet() && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y ? 18 : 20);",
+            "        dropDown.setTextSize((int) " + R + ".CAMERA_GALLERY_TITLE_SIZE_SP);",
+        ),
+        (
+            "        searchEmptyView.title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        searchEmptyView.title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CAMERA_GALLERY_TITLE_SIZE_SP);",
+        ),
+        (
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".CAMERA_ALBUM_NAME_SIZE_SP);",
+        ),
+    ), "camera gallery typography")
+    raz_ios_patch(ui_dir / "Stories/recorder/AlbumButton.java", (
+        (
+            "        namePaintLayout.setTextSize(dp(16));",
+            "        namePaintLayout.setTextSize(dp(" + R + ".CAMERA_ALBUM_NAME_SIZE_SP));",
+        ),
+        (
+            "        imageReceiver.setRoundRadius(dp(4));",
+            "        imageReceiver.setRoundRadius(dp(" + R + ".CAMERA_ALBUM_THUMB_RADIUS_DP));",
+        ),
+    ), "camera album button")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -2846,6 +2971,31 @@ public final class RazIos {
     public static final float UNREAD_CAPSULE_SIZE_SP = 13f;
     public static final float ALERT_TITLE_SIZE_SP = 17f;
     public static final float ALERT_BUTTON_SIZE_SP = 17f;
+
+    // Calls (Telegram iOS call screen).
+    public static final int CALL_AVATAR_SIZE_DP = 135;
+    public static final float CALL_NAME_SIZE_SP = 28f;
+    public static final float CALL_STATUS_SIZE_SP = 16f;
+    public static final float CALL_BUTTON_LABEL_SIZE_SP = 12f;
+    public static final int CALL_BUTTON_LABEL_GAP_DP = 8;
+
+    // Stories viewer.
+    public static final int STORY_HEADER_AVATAR_DP = 32;
+    public static final int STORY_HEADER_AVATAR_RADIUS_DP = 16;
+    public static final float STORY_HEADER_NAME_SIZE_SP = 14f;
+    public static final float STORY_HEADER_SUBTITLE_SIZE_SP = 13f;
+    public static final float STORY_INTRO_TITLE_SIZE_SP = 22f;
+    public static final float STORY_INTRO_SUBTITLE_SIZE_SP = 15f;
+
+    // Media viewer.
+    public static final float MEDIA_DOC_NAME_SIZE_SP = 16f;
+    public static final float MEDIA_ACTION_BUTTON_SIZE_SP = 17f;
+    public static final float MEDIA_TOOLTIP_SIZE_SP = 15f;
+
+    // Camera, gallery and story recorder.
+    public static final float CAMERA_GALLERY_TITLE_SIZE_SP = 17f;
+    public static final float CAMERA_ALBUM_NAME_SIZE_SP = 17f;
+    public static final int CAMERA_ALBUM_THUMB_RADIUS_DP = 8;
 
     // Motion (seconds).
     public static final float NAV_TRANSITION_SECONDS = 0.3f;
