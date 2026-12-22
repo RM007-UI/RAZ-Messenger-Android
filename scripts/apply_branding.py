@@ -2558,6 +2558,58 @@ public class RazGlassDrawable extends Drawable {
         ("            final int corner = dp(11);", "            final int corner = dp(14);"),
     ), "conversation service and date capsules")
 
+    # ------------------------------------------------------------------
+    # Phase 5: Telegram iOS profile, settings, search, menus and sheets.
+    # Profile header scale, 17sp list/settings/search rows, 17sp search field,
+    # 270pt phone alerts and rounder context menus.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "ProfileActivity2.java", (
+        (
+            "final float titleScale = lerp3(dpf2(18), dpf2(22), dpf2(25), top) / dpf2(25);",
+            "final float titleScale = lerp3(dpf2(18), dpf2(22), dpf2(" + R + ".PROFILE_NAME_SIZE_SP), top) / dpf2(" + R + ".PROFILE_NAME_SIZE_SP);",
+        ),
+    ), "profile header title scale")
+    raz_ios_patch(ui_dir / "SettingsActivity.java", (
+        ("        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);", "        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (int) " + R + ".PROFILE_NAME_SIZE_SP);"),
+        ("        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);", "        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (int) " + R + ".PROFILE_STATUS_SIZE_SP);"),
+    ), "settings profile header")
+    raz_ios_patch(ui_dir / "Cells/TextCell.java", (
+        ("        textView.setTextSize(16);", "        textView.setTextSize((int) " + R + ".SETTINGS_ROW_SIZE_SP);"),
+        ("        valueTextView.setTextSize(dp(16));", "        valueTextView.setTextSize(dp(" + R + ".SETTINGS_ROW_SIZE_SP));"),
+        ("        valueSpoilersTextView.setTextSize(16);", "        valueSpoilersTextView.setTextSize((int) " + R + ".SETTINGS_ROW_SIZE_SP);"),
+    ), "settings text cell type")
+    raz_ios_patch(ui_dir / "Cells/TextDetailCell.java", (
+        ("        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SETTINGS_ROW_SIZE_SP);"),
+    ), "profile detail cell type")
+    raz_ios_patch(ui_dir / "Cells/TextSettingsCell.java", (
+        ("        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SETTINGS_ROW_SIZE_SP);"),
+        ("        valueTextView.setTextSize(AndroidUtilities.dp(16));", "        valueTextView.setTextSize(AndroidUtilities.dp(" + R + ".SETTINGS_ROW_SIZE_SP));"),
+    ), "settings row cell type")
+    raz_ios_patch(ui_dir / "Cells/TextDetailSettingsCell.java", (
+        ("        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SETTINGS_ROW_SIZE_SP);"),
+    ), "settings detail cell type")
+    raz_ios_patch(ui_dir / "Cells/SettingsSearchCell.java", (
+        ("        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SETTINGS_ROW_SIZE_SP);"),
+    ), "settings search cell type")
+    raz_ios_patch(ui_dir / "Components/SearchField.java", (
+        ("        searchEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        searchEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SEARCH_TEXT_SIZE_SP);"),
+    ), "in-chat search field type")
+    raz_ios_patch(ui_dir / "ActionBar/ActionBarMenuItem.java", (
+        ("            searchFieldCaption.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);", "            searchFieldCaption.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SEARCH_TEXT_SIZE_SP);"),
+        ("            searchField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);", "            searchField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SEARCH_TEXT_SIZE_SP);"),
+    ), "action bar search field type")
+    raz_ios_patch(ui_dir / "Components/ItemOptions.java", (
+        ("                .setRadius(dp(12))", "                .setRadius(dp(" + R + ".MENU_CORNER_RADIUS_DP - 2))"),
+        ("                    .makeDrawable(offsetX + ox + layout.getX(), offsetY + oy + layout.getY(), baseDrawable, dp(12))", "                    .makeDrawable(offsetX + ox + layout.getX(), offsetY + oy + layout.getY(), baseDrawable, dp(" + R + ".MENU_CORNER_RADIUS_DP - 2))"),
+        ("                            .makeDrawable(offsetX + ox + layout.getX() + child.getX(), offsetY + oy + layout.getY() + child.getY(), baseDrawable, dp(12))", "                            .makeDrawable(offsetX + ox + layout.getX() + child.getX(), offsetY + oy + layout.getY() + child.getY(), baseDrawable, dp(" + R + ".MENU_CORNER_RADIUS_DP - 2))"),
+        ("                .setRadius(dp(12));", "                .setRadius(dp(" + R + ".MENU_CORNER_RADIUS_DP - 2));"),
+        ("        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);", "        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".MENU_ROW_SIZE_SP);"),
+    ), "context menu corners and user row")
+    raz_ios_patch(ui_dir / "ActionBar/AlertDialog.java", (
+        ("                            maxWidth = dp(356);", "                            maxWidth = dp(" + R + ".ALERT_WIDTH_DP);"),
+        ("                maxWidth = dp(356);", "                maxWidth = dp(" + R + ".ALERT_WIDTH_DP);"),
+    ), "phone alert width")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
