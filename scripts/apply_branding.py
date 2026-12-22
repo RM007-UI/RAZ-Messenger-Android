@@ -669,6 +669,44 @@ def main() -> int:
         "chat_recordVoiceCancel": "FF8E8E93",
         "chat_messagePanelVoiceDelete": "FF8E8E93",
         "chat_messagePanelVoiceDuration": "FFFFFFFF",
+        # Message metadata inside bubbles: time, views, clocks, reply lines, names
+        # and read marks. iOS dark uses white at 60% on charcoal and a blue accent
+        # for names and reply lines.
+        "chat_inTimeText": "99FFFFFF",
+        "chat_inTimeSelectedText": "99FFFFFF",
+        "chat_inSentClock": "99FFFFFF",
+        "chat_inViews": "99FFFFFF",
+        "chat_inViewsSelected": "99FFFFFF",
+        "chat_inMediaIcon": "99FFFFFF",
+        "chat_inReplyLine": "FF0A84FF",
+        "chat_inReplyNameText": "FF0A84FF",
+        "chat_inForwardedNameText": "FF0A84FF",
+        "chat_inFileInfoText": "99FFFFFF",
+        "chat_inLocationBackground": "FF2C2C2E",
+        "chat_inMenu": "99FFFFFF",
+        "chat_outTimeText": "B3FFFFFF",
+        "chat_outTimeSelectedText": "B3FFFFFF",
+        "chat_outSentClock": "B3FFFFFF",
+        "chat_outSentClockSelected": "B3FFFFFF",
+        "chat_outViews": "B3FFFFFF",
+        "chat_outViewsSelected": "B3FFFFFF",
+        "chat_outFileInfoText": "B3FFFFFF",
+        "chat_outFileInfoSelectedText": "B3FFFFFF",
+        "chat_outAudioDurationText": "B3FFFFFF",
+        "chat_outAudioDurationSelectedText": "B3FFFFFF",
+        "chat_outContactPhoneText": "B3FFFFFF",
+        "chat_outContactPhoneSelectedText": "B3FFFFFF",
+        "chat_outVenueInfoText": "B3FFFFFF",
+        "chat_outVenueInfoSelectedText": "B3FFFFFF",
+        "chat_outMenu": "B3FFFFFF",
+        "chat_outMenuSelected": "B3FFFFFF",
+        "chat_outReplyLine": "B3FFFFFF",
+        "chat_outReplyNameText": "FFFFFFFF",
+        "chat_outForwardedNameText": "FFFFFFFF",
+        "chat_outSentCheck": "FFFFFFFF",
+        "chat_outSentCheckSelected": "FFFFFFFF",
+        "chat_outSentCheckRead": "FFFFFFFF",
+        "chat_outSentCheckReadSelected": "FFFFFFFF",
     }
     for key, value in ios_shared.items():
         dark_palette.setdefault(key, value)
@@ -845,6 +883,42 @@ def main() -> int:
         "chat_recordVoiceCancel": "FF8E8E93",
         "chat_messagePanelVoiceDelete": "FF8E8E93",
         "chat_messagePanelVoiceDuration": "FFFFFFFF",
+        # Message metadata inside bubbles, matching the iOS dark values.
+        "chat_inTimeText": "FF8E8E93",
+        "chat_inTimeSelectedText": "FF8E8E93",
+        "chat_inSentClock": "FF8E8E93",
+        "chat_inViews": "FF8E8E93",
+        "chat_inViewsSelected": "FF8E8E93",
+        "chat_inMediaIcon": "FF8E8E93",
+        "chat_inReplyLine": "FF007AFF",
+        "chat_inReplyNameText": "FF007AFF",
+        "chat_inForwardedNameText": "FF007AFF",
+        "chat_inFileInfoText": "FF8E8E93",
+        "chat_inLocationBackground": "FFF2F2F7",
+        "chat_inMenu": "FF8E8E93",
+        "chat_outTimeText": "B3FFFFFF",
+        "chat_outTimeSelectedText": "B3FFFFFF",
+        "chat_outSentClock": "B3FFFFFF",
+        "chat_outSentClockSelected": "B3FFFFFF",
+        "chat_outViews": "B3FFFFFF",
+        "chat_outViewsSelected": "B3FFFFFF",
+        "chat_outFileInfoText": "B3FFFFFF",
+        "chat_outFileInfoSelectedText": "B3FFFFFF",
+        "chat_outAudioDurationText": "B3FFFFFF",
+        "chat_outAudioDurationSelectedText": "B3FFFFFF",
+        "chat_outContactPhoneText": "B3FFFFFF",
+        "chat_outContactPhoneSelectedText": "B3FFFFFF",
+        "chat_outVenueInfoText": "B3FFFFFF",
+        "chat_outVenueInfoSelectedText": "B3FFFFFF",
+        "chat_outMenu": "B3FFFFFF",
+        "chat_outMenuSelected": "B3FFFFFF",
+        "chat_outReplyLine": "B3FFFFFF",
+        "chat_outReplyNameText": "FFFFFFFF",
+        "chat_outForwardedNameText": "FFFFFFFF",
+        "chat_outSentCheck": "FFFFFFFF",
+        "chat_outSentCheckSelected": "FFFFFFFF",
+        "chat_outSentCheckRead": "FFFFFFFF",
+        "chat_outSentCheckReadSelected": "FFFFFFFF",
     }
     for key, value in ios_shared.items():
         light_palette.setdefault(key, value)
@@ -2609,6 +2683,76 @@ public class RazGlassDrawable extends Drawable {
         ("                            maxWidth = dp(356);", "                            maxWidth = dp(" + R + ".ALERT_WIDTH_DP);"),
         ("                maxWidth = dp(356);", "                maxWidth = dp(" + R + ".ALERT_WIDTH_DP);"),
     ), "phone alert width")
+
+    # ------------------------------------------------------------------
+    # Phase 6: Telegram iOS motion and dark-mode refinements.
+    # Eased, calmer sheet, compose-panel, list and theme transitions, a
+    # subtle incoming screen settle, and iOS bubble metadata colors in both
+    # light and dark themes (see the palettes above).
+    # ------------------------------------------------------------------
+    EASE_OUT = "org.telegram.ui.Components.CubicBezierInterpolator.EASE_OUT_QUINT"
+    raz_ios_patch(ui_dir / "ActionBar/BottomSheet.java", (
+        (
+            "                currentAnimation.setInterpolator(CubicBezierInterpolator.DEFAULT);",
+            "                currentAnimation.setInterpolator(" + EASE_OUT + ");",
+        ),
+        (
+            "                        animator.setInterpolator(CubicBezierInterpolator.DEFAULT);\n                        animator.setDuration(220);",
+            "                        animator.setInterpolator(" + EASE_OUT + ");\n                        animator.setDuration(260);",
+        ),
+        (
+            "        currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 180);\n        currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);",
+            "        currentSheetAnimation.setDuration(cellType == Builder.CELL_TYPE_CALL ? 330 : 230);\n        currentSheetAnimation.setInterpolator(" + EASE_OUT + ");",
+        ),
+        (
+            "                    currentSheetAnimation.setDuration(duration = 250);\n                    currentSheetAnimation.setInterpolator(CubicBezierInterpolator.EASE_OUT);",
+            "                    currentSheetAnimation.setDuration(duration = 280);\n                    currentSheetAnimation.setInterpolator(" + EASE_OUT + ");",
+        ),
+    ), "sheet motion")
+    raz_ios_patch(ui_dir / "Components/ChatActivityEnterView.java", (
+        (
+            "                        runningAnimation2.setDuration(100);",
+            "                        runningAnimation2.setDuration(160);\n                        runningAnimation2.setInterpolator(" + EASE_OUT + ");",
+            0,
+        ),
+        (
+            "                    runningAnimation2.setDuration(100);",
+            "                    runningAnimation2.setDuration(160);\n                    runningAnimation2.setInterpolator(" + EASE_OUT + ");",
+            0,
+        ),
+        (
+            "            recordPannelAnimation.setDuration(150);",
+            "            recordPannelAnimation.setDuration(220);\n            recordPannelAnimation.setInterpolator(" + EASE_OUT + ");",
+        ),
+        (
+            "            exitAnimation.setDuration(200);",
+            "            exitAnimation.setDuration(220);\n            exitAnimation.setInterpolator(" + EASE_OUT + ");",
+        ),
+        (
+            "                attachIconAnimator.setDuration(150);",
+            "                attachIconAnimator.setDuration(200);\n                attachIconAnimator.setInterpolator(" + EASE_OUT + ");",
+        ),
+        (
+            "            iconsEndAnimator.setDuration(150);",
+            "            iconsEndAnimator.setDuration(200);\n            iconsEndAnimator.setInterpolator(" + EASE_OUT + ");",
+        ),
+    ), "compose panel motion")
+    raz_ios_patch(ui_dir / "ActionBar/ActionBarLayout.java", (
+        (
+            "                themeAnimatorSet.setDuration(settings.duration);",
+            "                themeAnimatorSet.setDuration(Math.max(settings.duration, 280));",
+        ),
+        (
+            "                    } else {\n                        containerView.setTranslationX(dp(48) * (1.0f - interpolated));\n                    }",
+            "                    } else {\n                        containerView.setTranslationX(dp(48) * (1.0f - interpolated));\n                        containerView.setScaleX(0.985f + 0.015f * clampedInterpolated);\n                        containerView.setScaleY(0.985f + 0.015f * clampedInterpolated);\n                    }",
+        ),
+    ), "page transition settle and theme fade")
+    raz_ios_patch(ui_dir / "recyclerview/ChatListItemAnimator.java", (
+        (
+            "    public static final long DEFAULT_DURATION = 250;",
+            "    public static final long DEFAULT_DURATION = " + R + ".navTransitionMillis();",
+        ),
+    ), "list item motion")
 
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
