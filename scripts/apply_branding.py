@@ -1518,7 +1518,7 @@ def main() -> int:
             large_title_setter,
             1,
         )
-    large_title_size = "titleTextView[i].setTextSize(razLargeTitle ? org.telegram.ui.Components.RazIos.NAV_LARGE_TITLE_SIZE_SP : org.telegram.ui.Components.RazIos.NAV_TITLE_SIZE_SP);"
+    large_title_size = "titleTextView[i].setTextSize(razLargeTitle ? (int) org.telegram.ui.Components.RazIos.NAV_LARGE_TITLE_SIZE_SP : (int) org.telegram.ui.Components.RazIos.NAV_TITLE_SIZE_SP);"
     if large_title_size not in action_bar:
         size_count = action_bar.count("titleTextView[i].setTextSize(17);")
         if size_count != 3:
