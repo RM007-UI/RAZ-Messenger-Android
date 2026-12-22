@@ -3051,6 +3051,113 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "emoji search field type")
 
+    # ------------------------------------------------------------------
+    # Phase 11: Telegram iOS attachment panel and reaction picker.
+    # The attachment cells get the iOS 26dp glyph, 12sp label and lower
+    # label offset; the action bar uses 17sp type and the shared search
+    # field already uses 17sp from an earlier phase. The reaction picker gets larger 36dp emojis, even
+    # spacing, a softer selected highlight, a 13sp hint and the 16dp
+    # rounded corners of the iOS expanded reactions panel.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_root / "Components/glass/GlassTabView.java", (
+        (
+            "        tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);",
+            "        tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.telegram.ui.Components.RazIos.ATTACH_LABEL_SIZE_SP);",
+            0,
+        ),
+        (
+            "        tab.textView.setPadding(dp(8), 0, dp(8), 0);\n        tab.checkPlayAnimation(false);\n        tab.imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));",
+            "        tab.textView.setPadding(dp(8), dp(org.telegram.ui.Components.RazIos.ATTACH_LABEL_TOP_PADDING_DP), dp(8), 0);\n        tab.checkPlayAnimation(false);\n        tab.imageView.setLayoutParams(LayoutHelper.createFrame(org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, org.telegram.ui.Components.RazIos.ATTACH_ICON_TOP_DP, 0, 0));",
+        ),
+        (
+            "        tab.textView.setPadding(dp(8), 0, dp(8), 0);",
+            "        tab.textView.setPadding(dp(8), dp(org.telegram.ui.Components.RazIos.ATTACH_LABEL_TOP_PADDING_DP), dp(8), 0);",
+            0,
+        ),
+        (
+            "        tab.addView(tab.backupImageView, LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));",
+            "        tab.addView(tab.backupImageView, LayoutHelper.createFrame(org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, org.telegram.ui.Components.RazIos.ATTACH_ICON_TOP_DP, 0, 0));",
+        ),
+        (
+            "        backupImageView.setSize(dp(24), dp(24));",
+            "        backupImageView.setSize(dp(org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP), dp(org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP));",
+        ),
+        (
+            "        backupImageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));",
+            "        backupImageView.setLayoutParams(LayoutHelper.createFrame(org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, org.telegram.ui.Components.RazIos.ATTACH_ICON_SIZE_DP, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, org.telegram.ui.Components.RazIos.ATTACH_ICON_TOP_DP, 0, 0));",
+        ),
+    ), "attachment panel cells")
+    raz_ios_patch(ui_dir / "Components/ChatAttachAlert.java", (
+        (
+            "        doneItem.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        doneItem.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".NAV_TITLE_SIZE_SP);",
+        ),
+        (
+            "        selectedTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        selectedTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".NAV_TITLE_SIZE_SP);",
+        ),
+        (
+            "        mediaPreviewTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        mediaPreviewTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".NAV_TITLE_SIZE_SP);",
+        ),
+    ), "attachment panel action bar")
+    raz_ios_patch(ui_dir / "Components/ReactionsContainerLayout.java", (
+        (
+            "            addView(enterImageView, LayoutHelper.createFrame(34, 34, Gravity.CENTER));",
+            "            addView(enterImageView, LayoutHelper.createFrame(RazIos.REACTION_PICKER_EMOJI_SIZE_DP, RazIos.REACTION_PICKER_EMOJI_SIZE_DP, Gravity.CENTER));",
+        ),
+        (
+            "            addView(pressedBackupImageView, LayoutHelper.createFrame(34, 34, Gravity.CENTER));",
+            "            addView(pressedBackupImageView, LayoutHelper.createFrame(RazIos.REACTION_PICKER_EMOJI_SIZE_DP, RazIos.REACTION_PICKER_EMOJI_SIZE_DP, Gravity.CENTER));",
+        ),
+        (
+            "            addView(loopImageView, LayoutHelper.createFrame(34, 34, Gravity.CENTER));",
+            "            addView(loopImageView, LayoutHelper.createFrame(RazIos.REACTION_PICKER_EMOJI_SIZE_DP, RazIos.REACTION_PICKER_EMOJI_SIZE_DP, Gravity.CENTER));",
+        ),
+        (
+            "                loopImageView.getLayoutParams().width = loopImageView.getLayoutParams().height = dp(34);",
+            "                loopImageView.getLayoutParams().width = loopImageView.getLayoutParams().height = dp(RazIos.REACTION_PICKER_EMOJI_SIZE_DP);",
+        ),
+        (
+            "                enterImageView.getLayoutParams().width = enterImageView.getLayoutParams().height = dp(34);",
+            "                enterImageView.getLayoutParams().width = enterImageView.getLayoutParams().height = dp(RazIos.REACTION_PICKER_EMOJI_SIZE_DP);",
+        ),
+        (
+            "            int n = (AndroidUtilities.displaySize.x - dp(36)) / dp(34);",
+            "            int n = (AndroidUtilities.displaySize.x - dp(36)) / dp(RazIos.REACTION_PICKER_EMOJI_SIZE_DP);",
+        ),
+        (
+            "                canvas.drawCircle(getMeasuredWidth() >> 1, getMeasuredHeight() >> 1, (getMeasuredWidth() >> 1) - dp(1), currentReaction != null && currentReaction.isStar ? starSelectedPaint : selectedPaint);",
+            "                canvas.drawCircle(getMeasuredWidth() >> 1, getMeasuredHeight() >> 1, (getMeasuredWidth() >> 1) - dp(RazIos.REACTION_SELECTED_INSET_DP), currentReaction != null && currentReaction.isStar ? starSelectedPaint : selectedPaint);",
+        ),
+        (
+            "                    if (position == 0) {\n                        outRect.left = dp(6);\n                    }\n                    outRect.right = dp(4);",
+            "                    if (position == 0) {\n                        outRect.left = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);\n                    }\n                    outRect.right = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);",
+        ),
+        (
+            "                        } else {\n                            outRect.right = dp(6);\n                        }",
+            "                        } else {\n                            outRect.right = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);\n                        }",
+        ),
+        (
+            "            hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);",
+            "            hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, RazIos.REACTION_HINT_SIZE_SP);",
+        ),
+    ), "reaction picker cells")
+    raz_ios_patch(ui_dir / "Components/Reactions/CustomEmojiReactionsWindow.java", (
+        (
+            "                    float radius = AndroidUtilities.lerp(fromRadius, dp(8), enterTransitionProgress);",
+            "                    float radius = AndroidUtilities.lerp(fromRadius, dp(org.telegram.ui.Components.RazIos.REACTION_PICKER_WINDOW_RADIUS_DP), enterTransitionProgress);",
+        ),
+        (
+            "            .setRadius(dp(12))",
+            "            .setRadius(dp(org.telegram.ui.Components.RazIos.REACTION_PICKER_WINDOW_RADIUS_DP))",
+        ),
+        (
+            "            float radius = AndroidUtilities.lerp(fromRadius, dp(type == TYPE_MESSAGE_EFFECTS ? 20 : 8), enterTransitionProgress);",
+            "            float radius = AndroidUtilities.lerp(fromRadius, dp(type == TYPE_MESSAGE_EFFECTS ? 20 : org.telegram.ui.Components.RazIos.REACTION_PICKER_WINDOW_RADIUS_DP), enterTransitionProgress);",
+        ),
+    ), "reaction picker window radius")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -3182,6 +3289,17 @@ public final class RazIos {
     public static final int PROFILE_ACTION_SIDE_PADDING_DP = 16;
     public static final int UNDO_CORNER_RADIUS_DP = 16;
     public static final float UNDO_ACTION_SIZE_SP = 15f;
+
+    // Phase 11: attachment panel cells and the reaction picker.
+    public static final float ATTACH_LABEL_SIZE_SP = 12f;
+    public static final int ATTACH_ICON_SIZE_DP = 26;
+    public static final int ATTACH_ICON_TOP_DP = 3;
+    public static final int ATTACH_LABEL_TOP_PADDING_DP = 3;
+    public static final int REACTION_PICKER_EMOJI_SIZE_DP = 36;
+    public static final int REACTION_SELECTED_INSET_DP = 2;
+    public static final int REACTION_PICKER_ITEM_GAP_DP = 6;
+    public static final float REACTION_HINT_SIZE_SP = 13f;
+    public static final int REACTION_PICKER_WINDOW_RADIUS_DP = 16;
 
     // Motion (seconds).
     public static final float NAV_TRANSITION_SECONDS = 0.3f;
