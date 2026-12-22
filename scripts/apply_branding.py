@@ -2880,6 +2880,42 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "camera album button")
 
+    # ------------------------------------------------------------------
+    # Phase 8: Telegram iOS tablet and landscape pass. Split-view and
+    # landscape navigation bars keep the phone iOS type (17/13), the stories
+    # row title no longer shrinks in landscape, and the tablet split side
+    # panel is driven by RazIos tokens (320dp minimum, 35% of the width).
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "ActionBar/ActionBar.java", (
+        (
+            "subtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 14 : 13);",
+            "subtitleTextView.setTextSize((int) " + R + ".TABLET_NAV_SUBTITLE_SIZE_SP);",
+        ),
+        (
+            "additionalSubtitleTextView.setTextSize(AndroidUtilities.isTablet() ? 14 : 13);",
+            "additionalSubtitleTextView.setTextSize((int) " + R + ".TABLET_NAV_SUBTITLE_SIZE_SP);",
+        ),
+    ), "tablet action bar subtitle type")
+    raz_ios_patch(ui_dir / "ChatActivity.java", (
+        (
+            "webBotTitle.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);",
+            "webBotTitle.setTextSize(" + R + ".TABLET_NAV_TITLE_SIZE_SP);",
+        ),
+    ), "landscape web bot title type")
+    raz_ios_patch(ui_dir / "Stories/DialogStoriesCell.java", (
+        (
+            "titleView.setTextSize(dp(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20));",
+            "titleView.setTextSize(dp(" + R + ".STORY_ROW_TITLE_SIZE_SP));",
+            0,
+        ),
+    ), "stories row title type")
+    raz_ios_patch(upstream / "TMessagesProj/src/main/java/org/telegram/messenger/AndroidUtilities.java", (
+        (
+            "return insetLeft + Math.max(dp(320), (fullWidth - insetLeft - insetRight) * 35 / 100);",
+            "return insetLeft + Math.max(dp(" + R + ".TABLET_SPLIT_MIN_SIDE_DP), (fullWidth - insetLeft - insetRight) * " + R + ".TABLET_SPLIT_PERCENT / 100);",
+        ),
+    ), "tablet split side panel size")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -2997,6 +3033,14 @@ public final class RazIos {
     public static final float CAMERA_GALLERY_TITLE_SIZE_SP = 17f;
     public static final float CAMERA_ALBUM_NAME_SIZE_SP = 17f;
     public static final int CAMERA_ALBUM_THUMB_RADIUS_DP = 8;
+
+    // Tablet and landscape. The split layout keeps the phone iOS navigation type
+    // and the iPad-like side panel is 320dp or 35% of the width.
+    public static final float TABLET_NAV_TITLE_SIZE_SP = 17f;
+    public static final float TABLET_NAV_SUBTITLE_SIZE_SP = 13f;
+    public static final float STORY_ROW_TITLE_SIZE_SP = 20f;
+    public static final int TABLET_SPLIT_MIN_SIDE_DP = 320;
+    public static final int TABLET_SPLIT_PERCENT = 35;
 
     // Motion (seconds).
     public static final float NAV_TRANSITION_SECONDS = 0.3f;
