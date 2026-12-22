@@ -1518,14 +1518,14 @@ def main() -> int:
             large_title_setter,
             1,
         )
-    large_title_size = "titleTextView[i].setTextSize(razLargeTitle ? 22 : 17);"
+    large_title_size = "titleTextView[i].setTextSize(razLargeTitle ? org.telegram.ui.Components.RazIos.NAV_LARGE_TITLE_SIZE_SP : org.telegram.ui.Components.RazIos.NAV_TITLE_SIZE_SP);"
     if large_title_size not in action_bar:
         size_count = action_bar.count("titleTextView[i].setTextSize(17);")
         if size_count != 3:
             raise RuntimeError(f"Expected 3 ActionBar title size calls; found {size_count}")
         action_bar = action_bar.replace("titleTextView[i].setTextSize(17);", large_title_size)
     old_large_measure = "MeasureSpec.makeMeasureSpec(dp(24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST)"
-    new_large_measure = "MeasureSpec.makeMeasureSpec(dp(razLargeTitle ? 30 : 24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST)"
+    new_large_measure = "MeasureSpec.makeMeasureSpec(dp(razLargeTitle ? (int) Math.ceil(org.telegram.ui.Components.RazIos.NAV_LARGE_TITLE_SIZE_SP * 1.3f) : 24) + titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom(), MeasureSpec.AT_MOST)"
     if old_large_measure in action_bar:
         action_bar = action_bar.replace(old_large_measure, new_large_measure, 1)
     elif new_large_measure not in action_bar:
@@ -2445,6 +2445,79 @@ public class RazGlassDrawable extends Drawable {
 }
 ''', encoding="utf-8")
 
+    # ------------------------------------------------------------------
+    # Phase 3: Telegram iOS main chat list.
+    # 60pt avatar, text column at 86pt, rows that follow the text size,
+    # iOS pill badges, the 44pt search field and large title metrics.
+    # ------------------------------------------------------------------
+    R = "org.telegram.ui.Components.RazIos"
+    dialog_cell_path = ui_dir / "Cells/DialogCell.java"
+    dialog_cell = dialog_cell_path.read_text(encoding="utf-8")
+    raz_row_height_helper = (
+        "    private int razChatRowHeight(boolean threeLines) {\n"
+        "        Paint.FontMetricsInt nameFm = Theme.dialogs_namePaint[1].getFontMetricsInt();\n"
+        "        Paint.FontMetricsInt messageFm = Theme.dialogs_messagePaint[1].getFontMetricsInt();\n"
+        "        int nameHeight = nameFm.descent - nameFm.ascent;\n"
+        "        int messageHeight = messageFm.descent - messageFm.ascent;\n"
+        "        int height = dp(" + R + ".CHAT_LIST_ROW_VERTICAL_PADDING_DP) * 2\n"
+        "                + nameHeight + dp(" + R + ".CHAT_LIST_ROW_LINE_GAP_DP)\n"
+        "                + messageHeight * (threeLines ? 2 : 1);\n"
+        "        return Math.max(dp(threeLines ? " + R + ".CHAT_LIST_ROW_THREE_LINES_DP : " + R + ".CHAT_LIST_ROW_DEFAULT_DP), height);\n"
+        "    }\n\n"
+        "    private int getCollapsedHeight() {"
+    )
+    if "razChatRowHeight" not in dialog_cell:
+        if "    private int getCollapsedHeight() {" not in dialog_cell:
+            raise RuntimeError("Could not locate DialogCell.getCollapsedHeight")
+        dialog_cell = dialog_cell.replace("    private int getCollapsedHeight() {", raz_row_height_helper, 1)
+    dialog_cell_patches = (
+        ("public int avatarStart = 11;", "public int avatarStart = " + R + ".CHAT_LIST_AVATAR_START_DP;", 1),
+        ("public int messagePaddingStart = 72;", "public int messagePaddingStart = " + R + ".CHAT_LIST_TEXT_START_DP;", 1),
+        ("private static final float BADGE_SIZE = 20.666f;", "private static final float BADGE_SIZE = " + R + ".CHAT_LIST_BADGE_SIZE_DP;", 1),
+        ("private static final float BADGE_TEXT_PADDING = 6.333f;", "private static final float BADGE_TEXT_PADDING = " + R + ".CHAT_LIST_BADGE_TEXT_PADDING_DP;", 1),
+        ("private static final float BADGE_MARGIN = 15.666f;", "private static final float BADGE_MARGIN = " + R + ".CHAT_LIST_BADGE_MARGIN_DP;", 1),
+        ("avatarImage.setRoundRadius(dp(28));", "avatarImage.setRoundRadius(dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP / 2));", 0),
+        ("avatarRadius = dp(28);", "avatarRadius = dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP / 2);", 1),
+        ("int height = dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? heightThreeLines : heightDefault);", "int height = razChatRowHeight(useForceThreeLines || SharedConfig.useThreeLinesLayout);", 0),
+        ("avatarTop = dp(9);\n            messageNameTop = dp(31);", "avatarTop = dp(8);\n            messageNameTop = dp(31);", 1),
+        ("avatarLeft = getMeasuredWidth() - dp(56 + avatarStart);", "avatarLeft = getMeasuredWidth() - dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP + avatarStart);", 1),
+        ("avatarLeft = getMeasuredWidth() - dp(52 + avatarStart);", "avatarLeft = getMeasuredWidth() - dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP + avatarStart);", 1),
+        ("thumbLeft = avatarLeft + dp(56 + 13);", "thumbLeft = avatarLeft + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP + 13);", 1),
+        ("thumbLeft = avatarLeft + dp(56 + 11);", "thumbLeft = avatarLeft + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP + 11);", 1),
+        ("storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(56), avatarTop + dp(56));", "storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP), avatarTop + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP));", 1),
+        ("storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(52), avatarTop + dp(52));", "storyParams.originalAvatarRect.set(avatarLeft, avatarTop, avatarLeft + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP), avatarTop + dp(" + R + ".CHAT_LIST_AVATAR_SIZE_DP));", 1),
+        ("avatarTop + dp(31) + (twoLinesForName", "avatarTop + dp(35) + (twoLinesForName", 1),
+        ("avatarTop + dp(30) + (twoLinesForName", "avatarTop + dp(34) + (twoLinesForName", 1),
+        ("timeLeft = getMeasuredWidth() - dp(15) - timeWidth;", "timeLeft = getMeasuredWidth() - dp(" + R + ".CHAT_LIST_TEXT_END_DP) - timeWidth;", 1),
+        ("timeLeft = dp(15);", "timeLeft = dp(" + R + ".CHAT_LIST_TEXT_END_DP);", 1),
+        ("pinLeft = getMeasuredWidth() - Theme.dialogs_pinnedDrawable.getIntrinsicWidth() - dp(14);", "pinLeft = getMeasuredWidth() - Theme.dialogs_pinnedDrawable.getIntrinsicWidth() - dp(" + R + ".CHAT_LIST_TEXT_END_DP);", 1),
+        ("pinLeft = dp(14);", "pinLeft = dp(" + R + ".CHAT_LIST_TEXT_END_DP);", 1),
+    )
+    for old_value, new_value, limit in dialog_cell_patches:
+        if old_value in dialog_cell:
+            dialog_cell = dialog_cell.replace(old_value, new_value) if limit == 0 else dialog_cell.replace(old_value, new_value, limit)
+        elif new_value not in dialog_cell:
+            raise RuntimeError("Could not apply iOS chat-list geometry: " + old_value[:70])
+    dialog_cell_path.write_text(dialog_cell, encoding="utf-8")
+
+    # 44pt iOS search field and tab labels on the main chat list.
+    dialogs_path = ui_dir / "DialogsActivity.java"
+    dialogs_source = dialogs_path.read_text(encoding="utf-8")
+    old_search_height = "public static final int SEARCH_FIELD_HEIGHT = 48;"
+    new_search_height = "public static final int SEARCH_FIELD_HEIGHT = " + R + ".SEARCH_FIELD_HEIGHT_DP;"
+    if old_search_height in dialogs_source:
+        dialogs_source = dialogs_source.replace(old_search_height, new_search_height, 1)
+    elif new_search_height not in dialogs_source:
+        raise RuntimeError("Could not set the iOS search field height on the chat list")
+    dialogs_path.write_text(dialogs_source, encoding="utf-8")
+
+    raz_ios_patch(ui_dir / "Components/FragmentSearchField.java", (
+        ("editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);", "editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SEARCH_TEXT_SIZE_SP);"),
+    ), "chat-list search field text")
+    raz_ios_patch(ui_dir / "Components/FilterTabsView.java", (
+        ("textPaint.setTextSize(dpf2(15f));", "textPaint.setTextSize(dpf2(" + R + ".CHAT_LIST_TAB_SIZE_SP));"),
+    ), "chat-list folder tab label")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -2471,10 +2544,25 @@ public final class RazIos {
     public static final int SEARCH_FIELD_HEIGHT_DP = 44;
     public static final int SEARCH_FIELD_GLASS_HEIGHT_DP = 54;
 
-    // Chat list.
+    // Bubble-free message avatar.
     public static final int CHAT_AVATAR_SIZE_DP = 34;
     public static final int CHAT_AVATAR_INSET_DP = 7;
     public static final int CHAT_AVATAR_GAP_DP = 10;
+
+    // Main chat list (Telegram iOS): 60pt avatar, 14pt start, 12pt gap, 16pt end.
+    public static final int CHAT_LIST_AVATAR_SIZE_DP = 60;
+    public static final int CHAT_LIST_AVATAR_START_DP = 14;
+    public static final int CHAT_LIST_TEXT_GAP_DP = 12;
+    public static final int CHAT_LIST_TEXT_START_DP = CHAT_LIST_AVATAR_START_DP + CHAT_LIST_AVATAR_SIZE_DP + CHAT_LIST_TEXT_GAP_DP;
+    public static final int CHAT_LIST_TEXT_END_DP = 16;
+    public static final int CHAT_LIST_ROW_DEFAULT_DP = 76;
+    public static final int CHAT_LIST_ROW_THREE_LINES_DP = 82;
+    public static final int CHAT_LIST_ROW_VERTICAL_PADDING_DP = 11;
+    public static final int CHAT_LIST_ROW_LINE_GAP_DP = 2;
+    public static final int CHAT_LIST_BADGE_SIZE_DP = 22;
+    public static final int CHAT_LIST_BADGE_MARGIN_DP = 16;
+    public static final int CHAT_LIST_BADGE_TEXT_PADDING_DP = 7;
+    public static final float CHAT_LIST_TAB_SIZE_SP = 15f;
 
     // Message bubbles. The iOS bubble setting is clamped to 8..16; grouped corners
     // merge at 7 and compact media bubbles use 15.
@@ -2510,7 +2598,7 @@ public final class RazIos {
     public static final float CHAT_LIST_TIME_SIZE_SP = 13f;
     public static final float SECTION_HEADER_SIZE_SP = 13f;
     public static final float NAV_TITLE_SIZE_SP = 17f;
-    public static final float NAV_LARGE_TITLE_SIZE_SP = 22f;
+    public static final float NAV_LARGE_TITLE_SIZE_SP = 28f;
     public static final float NAV_SUBTITLE_SIZE_SP = 13f;
     public static final float SEARCH_TEXT_SIZE_SP = 17f;
     public static final float MENU_ROW_SIZE_SP = 17f;
