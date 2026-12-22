@@ -1039,7 +1039,7 @@ def main() -> int:
     )
     compose_replacement = (
         r'\1'
-        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(22), dp(1)));\n'
+        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(org.telegram.ui.Components.RazIos.COMPOSE_FIELD_RADIUS_DP), dp(1)));\n'
         '        frameLayout.setClipToOutline(true);\n'
         r'\2'
     )
@@ -2517,6 +2517,46 @@ public class RazGlassDrawable extends Drawable {
     raz_ios_patch(ui_dir / "Components/FilterTabsView.java", (
         ("textPaint.setTextSize(dpf2(15f));", "textPaint.setTextSize(dpf2(" + R + ".CHAT_LIST_TAB_SIZE_SP));"),
     ), "chat-list folder tab label")
+
+    # ------------------------------------------------------------------
+    # Phase 4: Telegram iOS conversation screen and its components.
+    # 34pt bubble-free message avatar, 15pt compact media corners, 8pt reply
+    # thumbnails, a 46dp compose row with a centered 34dp send circle and
+    # rounder service/date capsules.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "Cells/ChatMessageCell.java", (
+        ("avatarImage.setRoundRadius(dp(21));", "avatarImage.setRoundRadius(dp(" + R + ".CHAT_AVATAR_SIZE_DP / 2));"),
+        ("replyImageReceiver.setRoundRadius(dp(4));", "replyImageReceiver.setRoundRadius(dp(" + R + ".BUBBLE_REPLY_RADIUS_DP));", 0),
+        ("photoImage.setRoundRadius(dp(22));", "photoImage.setRoundRadius(" + R + ".compactBubbleRadius(SharedConfig.bubbleRadius));"),
+        (
+            "                if (SharedConfig.bubbleRadius > 2) {\n"
+            "                    rad = dp(SharedConfig.bubbleRadius - 2);\n"
+            "                } else {\n"
+            "                    rad = dp(SharedConfig.bubbleRadius);\n"
+            "                }\n"
+            "                int nearRad = Math.min(dp(3), rad);",
+            "                rad = " + R + ".compactBubbleRadius(SharedConfig.bubbleRadius);\n"
+            "                int nearRad = Math.min(dp(3), rad);",
+        ),
+        (
+            "avatarImage.setImageCoords(dp(currentMessageObject.isRepostPreview ? 15 : 6), avatarImage.getImageY(), dp(currentMessageObject.isRepostPreview ? 36 : 42), dp(currentMessageObject.isRepostPreview ? 36 : 42));",
+            "avatarImage.setImageCoords(dp(currentMessageObject.isRepostPreview ? 15 : " + R + ".CHAT_AVATAR_INSET_DP), avatarImage.getImageY(), dp(currentMessageObject.isRepostPreview ? 36 : " + R + ".CHAT_AVATAR_SIZE_DP), dp(currentMessageObject.isRepostPreview ? 36 : " + R + ".CHAT_AVATAR_SIZE_DP));",
+        ),
+    ), "conversation message bubbles")
+    raz_ios_patch(ui_dir / "ChatActivity.java", (
+        ("imageReceiver.setImageY(y - dp(44));", "imageReceiver.setImageY(y - dp(" + R + ".CHAT_AVATAR_SIZE_DP + 2));"),
+    ), "conversation bubble-free avatar position")
+    raz_ios_patch(ui_dir / "Components/ChatActivityEnterView.java", (
+        ("    public static final int DEFAULT_HEIGHT = 44;", "    public static final int DEFAULT_HEIGHT = " + R + ".COMPOSE_FIELD_RESERVED_DP;"),
+        ("                final int height = Math.max(dp(44), getMeasuredHeight());", "                final int height = Math.max(dp(" + R + ".COMPOSE_FIELD_RESERVED_DP), getMeasuredHeight());"),
+        ("            return getMeasuredHeight() - dp(10);", "            return dp(" + R + ".SEND_BUTTON_SIZE_DP);", 0),
+        ("            final float right = getMeasuredWidth() - dp(4) - circlePadX;", "            final float right = getMeasuredWidth() - dp(6) - circlePadX;"),
+        ("            final float bottom = getMeasuredHeight() - dp(4) - circlePadY;", "            final float bottom = getMeasuredHeight() - dp(6) - circlePadY;"),
+        ("                setPivotX(w - dp(22));\n                setPivotY(h - dp(22));", "                setPivotX(w - dp(23));\n                setPivotY(h - dp(23));"),
+    ), "conversation compose row")
+    raz_ios_patch(ui_dir / "Cells/ChatActionCell.java", (
+        ("            final int corner = dp(11);", "            final int corner = dp(14);"),
+    ), "conversation service and date capsules")
 
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
