@@ -2758,7 +2758,8 @@ public class RazGlassDrawable extends Drawable {
     # Phase 7: deeper Telegram iOS pass for the call screen, stories, the
     # media viewer and the camera/story recorder. Typography and geometry
     # move to RazIos tokens: iOS call labels, a larger story header type,
-    # rounder album thumbnails and 17sp media/camera titles.
+    # rounder album thumbnails and 17sp media/camera titles. Checked locally
+    # with tree-sitter parsing of every touched Java file.
     # ------------------------------------------------------------------
     raz_ios_patch(ui_dir / "VoIPFragment.java", (
         (
