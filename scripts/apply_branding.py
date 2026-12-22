@@ -3158,6 +3158,77 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "reaction picker window radius")
 
+    # ------------------------------------------------------------------
+    # Phase 12: iOS glass navigation bar and collapsing large title.
+    # The main chat list title shrinks from the 28sp large title to the
+    # 17sp navigation title while the list scrolls, and the navigation bar
+    # fades from transparent to the frosted glass scrim over 52dp of scroll.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_root / "ActionBar/ActionBar.java", (
+        (
+            "    private boolean razLargeTitle;\n",
+            "    private boolean razLargeTitle;\n    private float razLargeTitleProgress;\n",
+        ),
+        (
+            "            razLargeTitle = value;\n            requestLayout();\n        }\n    }\n",
+            "            razLargeTitle = value;\n            requestLayout();\n        }\n        applyRazLargeTitleProgress();\n    }\n",
+        ),
+        (
+            "    public void setMenuOffsetSuppressed(boolean menuOffsetSuppressed) {\n",
+            "    public void setRazLargeTitleProgress(float progress) {\n"
+            "        if (progress < 0f) {\n"
+            "            progress = 0f;\n"
+            "        } else if (progress > 1f) {\n"
+            "            progress = 1f;\n"
+            "        }\n"
+            "        if (razLargeTitleProgress == progress) {\n"
+            "            return;\n"
+            "        }\n"
+            "        razLargeTitleProgress = progress;\n"
+            "        applyRazLargeTitleProgress();\n"
+            "    }\n\n"
+            "    private void applyRazLargeTitleProgress() {\n"
+            "        final float scale = razLargeTitle\n"
+            "            ? 1f + (org.telegram.ui.Components.RazIos.NAV_LARGE_TITLE_COLLAPSED_SCALE - 1f) * razLargeTitleProgress\n"
+            "            : 1f;\n"
+            "        for (int i = 0; i < titleTextView.length; i++) {\n"
+            "            SimpleTextView titleView = titleTextView[i];\n"
+            "            if (titleView == null) {\n"
+            "                continue;\n"
+            "            }\n"
+            "            titleView.setPivotX(0f);\n"
+            "            titleView.setPivotY(titleView.getTextHeight() / 2f);\n"
+            "            titleView.setScaleX(scale);\n"
+            "            titleView.setScaleY(scale);\n"
+            "        }\n"
+            "    }\n\n"
+            "    public void setMenuOffsetSuppressed(boolean menuOffsetSuppressed) {\n",
+        ),
+        (
+            "            child.layout(childLeft, childTop, childLeft + width, childTop + height);\n        }\n    }\n\n    public void onMenuButtonPressed() {\n",
+            "            child.layout(childLeft, childTop, childLeft + width, childTop + height);\n        }\n        applyRazLargeTitleProgress();\n    }\n\n    public void onMenuButtonPressed() {\n",
+        ),
+    ), "collapsing large title")
+
+    raz_ios_patch(ui_root / "DialogsActivity.java", (
+        (
+            "    private float scrollYOffset;\n",
+            "    private float scrollYOffset;\n    private float razLargeTitleProgress;\n",
+        ),
+        (
+            "        @Override\n        public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {\n            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {\n                canvas.drawRect(rectTmp, blurScrimPaint);\n                return;\n            }\n\n            final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();\n            int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;\n",
+            "        @Override\n        public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {\n            final float razHeaderFactor = top && hasMainTabs && progressToActionMode == 0f && searchAnimationProgress == 0f\n                ? Utilities.clamp01(razLargeTitleProgress) : 1f;\n            if (razHeaderFactor <= 0f) {\n                return;\n            }\n            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {\n                if (razHeaderFactor < 1f) {\n                    final int razOldAlpha = blurScrimPaint.getAlpha();\n                    blurScrimPaint.setAlpha(Math.round(razOldAlpha * razHeaderFactor));\n                    canvas.drawRect(rectTmp, blurScrimPaint);\n                    blurScrimPaint.setAlpha(razOldAlpha);\n                } else {\n                    canvas.drawRect(rectTmp, blurScrimPaint);\n                }\n                return;\n            }\n\n            final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();\n            int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;\n            if (razHeaderFactor < 1f) {\n                blurAlpha = Math.round(blurAlpha * razHeaderFactor);\n            }\n",
+        ),
+        (
+            "                blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));\n                if (searchAnimationProgress < 0) {\n                    drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint, true);\n                }\n",
+            "                blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));\n                if (hasMainTabs && searchAnimationProgress == 0f && progressToActionMode == 0f && razLargeTitleProgress > 0f && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment())) {\n                    blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), Math.max(0, top) + actionBar.getHeight());\n                    drawBlurRect(canvas, 0, blurBounds, actionBarDefaultPaint, true);\n                }\n                if (searchAnimationProgress < 0) {\n                    drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint, true);\n                }\n",
+        ),
+        (
+            "        scrollYOffset = value;\n        if (topBulletin != null) {\n",
+            "        scrollYOffset = value;\n        if (hasMainTabs) {\n            final float razCollapseDistance = dp(org.telegram.ui.Components.RazIos.LARGE_TITLE_COLLAPSE_DP);\n            razLargeTitleProgress = razCollapseDistance <= 0 ? 0f : Utilities.clamp01(-value / razCollapseDistance);\n            if (actionBar != null) {\n                actionBar.setRazLargeTitleProgress(razLargeTitleProgress);\n            }\n        }\n        if (topBulletin != null) {\n",
+        ),
+    ), "glass navigation bar")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -3239,6 +3310,9 @@ public final class RazIos {
     public static final float SECTION_HEADER_SIZE_SP = 13f;
     public static final float NAV_TITLE_SIZE_SP = 17f;
     public static final float NAV_LARGE_TITLE_SIZE_SP = 28f;
+    // Phase 12: the large title collapses into the 17sp navigation title over 52dp of scroll.
+    public static final float NAV_LARGE_TITLE_COLLAPSED_SCALE = 17f / 28f;
+    public static final int LARGE_TITLE_COLLAPSE_DP = 52;
     public static final float NAV_SUBTITLE_SIZE_SP = 13f;
     public static final float SEARCH_TEXT_SIZE_SP = 17f;
     public static final float MENU_ROW_SIZE_SP = 17f;
