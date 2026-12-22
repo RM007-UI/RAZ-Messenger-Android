@@ -3005,6 +3005,52 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "tablet split side panel size")
 
+    # ------------------------------------------------------------------
+    # Phase 10: Telegram iOS detail pass for the real profile page
+    # (ProfileActivity), profile action buttons, the undo bar and the
+    # emoji/sticker search field.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "ProfileActivity.java", (
+        (
+            "            nameTextView[a].setTextSizePx(dp(17.5f));",
+            "            nameTextView[a].setTextSizePx(dp(" + R + ".NAV_TITLE_SIZE_SP));",
+        ),
+        (
+            "            onlineTextView[a].setTextSizePx(dp(13.5f));",
+            "            onlineTextView[a].setTextSizePx(dp(" + R + ".NAV_SUBTITLE_SIZE_SP));",
+        ),
+        (
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, AndroidUtilities.dp(13.5f));",
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, AndroidUtilities.dp(" + R + ".NAV_SUBTITLE_SIZE_SP));",
+        ),
+    ), "profile header type")
+    raz_ios_patch(ui_dir / "Components/ProfileActionsView.java", (
+        (
+            "        xpadding = dpf2(14);",
+            "        xpadding = dpf2(" + R + ".PROFILE_ACTION_SIDE_PADDING_DP);",
+        ),
+        (
+            "            this.text = new Text(cs, 11, AndroidUtilities.bold())",
+            "            this.text = new Text(cs, " + R + ".PROFILE_ACTION_LABEL_SIZE_SP, AndroidUtilities.bold())",
+        ),
+    ), "profile action buttons")
+    raz_ios_patch(ui_dir / "Components/UndoView.java", (
+        (
+            "        undoTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        undoTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".UNDO_ACTION_SIZE_SP);",
+        ),
+        (
+            "        backgroundDrawable = Theme.createRoundRectDrawable(AndroidUtilities.dp(10), getThemedColor(Theme.key_undo_background));",
+            "        backgroundDrawable = Theme.createRoundRectDrawable(AndroidUtilities.dp(" + R + ".UNDO_CORNER_RADIUS_DP), getThemedColor(Theme.key_undo_background));",
+        ),
+    ), "undo bar")
+    raz_ios_patch(ui_dir / "Components/EmojiView.java", (
+        (
+            "            searchEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "            searchEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, " + R + ".SEARCH_TEXT_SIZE_SP);",
+        ),
+    ), "emoji search field type")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -3130,6 +3176,12 @@ public final class RazIos {
     public static final float STORY_ROW_TITLE_SIZE_SP = 20f;
     public static final int TABLET_SPLIT_MIN_SIDE_DP = 320;
     public static final int TABLET_SPLIT_PERCENT = 35;
+
+    // Phase 10: real profile page, undo bar and emoji search details.
+    public static final float PROFILE_ACTION_LABEL_SIZE_SP = 12f;
+    public static final int PROFILE_ACTION_SIDE_PADDING_DP = 16;
+    public static final int UNDO_CORNER_RADIUS_DP = 16;
+    public static final float UNDO_ACTION_SIZE_SP = 15f;
 
     // Motion (seconds).
     public static final float NAV_TRANSITION_SECONDS = 0.3f;
