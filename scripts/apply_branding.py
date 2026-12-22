@@ -3023,6 +3023,22 @@ public class RazGlassDrawable extends Drawable {
             "                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, AndroidUtilities.dp(13.5f));",
             "                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, AndroidUtilities.dp(" + R + ".NAV_SUBTITLE_SIZE_SP));",
         ),
+        (
+            "                        nameTextView[1].setScaleX(1.38f);\n                        nameTextView[1].setScaleY(1.38f);",
+            "                        nameTextView[1].setScaleX(" + R + ".PROFILE_NAME_EXPANDED_SCALE);\n                        nameTextView[1].setScaleY(" + R + ".PROFILE_NAME_EXPANDED_SCALE);",
+        ),
+        (
+            "            nameTextView[1].setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));\n            nameTextView[1].setScaleY(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));",
+            "            nameTextView[1].setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, " + R + ".PROFILE_NAME_EXPANDED_SCALE, value));\n            nameTextView[1].setScaleY(AndroidUtilities.lerp(1f + 0.12f * diff, " + R + ".PROFILE_NAME_EXPANDED_SCALE, value));",
+        ),
+        (
+            "                nameTextView[1].setScaleX(1.38f);\n                nameTextView[1].setScaleY(1.38f);",
+            "                nameTextView[1].setScaleX(" + R + ".PROFILE_NAME_EXPANDED_SCALE);\n                nameTextView[1].setScaleY(" + R + ".PROFILE_NAME_EXPANDED_SCALE);",
+        ),
+        (
+            "                layoutParams.width = (int) ((AndroidUtilities.displaySize.x - dp(32)) / 1.38f);",
+            "                layoutParams.width = (int) ((AndroidUtilities.displaySize.x - dp(32)) / " + R + ".PROFILE_NAME_EXPANDED_SCALE);",
+        ),
     ), "profile header type")
     raz_ios_patch(ui_dir / "Components/ProfileActionsView.java", (
         (
@@ -3132,11 +3148,11 @@ public class RazGlassDrawable extends Drawable {
         ),
         (
             "                    if (position == 0) {\n                        outRect.left = dp(6);\n                    }\n                    outRect.right = dp(4);",
-            "                    if (position == 0) {\n                        outRect.left = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);\n                    }\n                    outRect.right = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);",
+            "                    if (position == 0) {\n                        outRect.left = dp(RazIos.REACTION_PICKER_SIDE_INSET_DP);\n                    }\n                    outRect.right = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);",
         ),
         (
             "                        } else {\n                            outRect.right = dp(6);\n                        }",
-            "                        } else {\n                            outRect.right = dp(RazIos.REACTION_PICKER_ITEM_GAP_DP);\n                        }",
+            "                        } else {\n                            outRect.right = dp(RazIos.REACTION_PICKER_SIDE_INSET_DP);\n                        }",
         ),
         (
             "            hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);",
@@ -3318,8 +3334,12 @@ public final class RazIos {
     public static final float MENU_ROW_SIZE_SP = 17f;
     public static final float SHEET_TITLE_SIZE_SP = 20f;
     public static final float SETTINGS_ROW_SIZE_SP = 17f;
-    public static final float PROFILE_NAME_SIZE_SP = 27f;
-    public static final float PROFILE_STATUS_SIZE_SP = 15f;
+    public static final float PROFILE_NAME_SIZE_SP = 28f;
+    public static final float PROFILE_STATUS_SIZE_SP = 17f;
+    // Phase 10: iOS PeerInfoHeaderNode shows the profile name at 28pt (medium)
+    // while the collapsed navigation title is 17pt; the Android header scales
+    // the 17pt name view by this factor when expanded.
+    public static final float PROFILE_NAME_EXPANDED_SCALE = 28f / 17f;
     public static final float INPUT_TEXT_SIZE_SP = 17f;
     public static final float UNREAD_CAPSULE_SIZE_SP = 13f;
     public static final float ALERT_TITLE_SIZE_SP = 17f;
@@ -3359,21 +3379,22 @@ public final class RazIos {
     public static final int TABLET_SPLIT_PERCENT = 35;
 
     // Phase 10: real profile page, undo bar and emoji search details.
-    public static final float PROFILE_ACTION_LABEL_SIZE_SP = 12f;
+    public static final float PROFILE_ACTION_LABEL_SIZE_SP = 11f;
     public static final int PROFILE_ACTION_SIDE_PADDING_DP = 16;
-    public static final int UNDO_CORNER_RADIUS_DP = 16;
+    public static final int UNDO_CORNER_RADIUS_DP = 10;
     public static final float UNDO_ACTION_SIZE_SP = 15f;
 
     // Phase 11: attachment panel cells and the reaction picker.
-    public static final float ATTACH_LABEL_SIZE_SP = 12f;
-    public static final int ATTACH_ICON_SIZE_DP = 26;
-    public static final int ATTACH_ICON_TOP_DP = 3;
-    public static final int ATTACH_LABEL_TOP_PADDING_DP = 3;
+    public static final float ATTACH_LABEL_SIZE_SP = 10f;
+    public static final int ATTACH_ICON_SIZE_DP = 30;
+    public static final int ATTACH_ICON_TOP_DP = 2;
+    public static final int ATTACH_LABEL_TOP_PADDING_DP = 4;
     public static final int REACTION_PICKER_EMOJI_SIZE_DP = 36;
-    public static final int REACTION_SELECTED_INSET_DP = 2;
-    public static final int REACTION_PICKER_ITEM_GAP_DP = 6;
+    public static final int REACTION_SELECTED_INSET_DP = 0;
+    public static final int REACTION_PICKER_ITEM_GAP_DP = 8;
+    public static final int REACTION_PICKER_SIDE_INSET_DP = 6;
     public static final float REACTION_HINT_SIZE_SP = 13f;
-    public static final int REACTION_PICKER_WINDOW_RADIUS_DP = 16;
+    public static final int REACTION_PICKER_WINDOW_RADIUS_DP = 26;
 
     // Motion (seconds).
     public static final float NAV_TRANSITION_SECONDS = 0.3f;
