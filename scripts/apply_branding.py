@@ -460,13 +460,11 @@ def main() -> int:
         raise RuntimeError("Could not tune the chat-list avatar size")
     dialog_cell_path.write_text(dialog_cell, encoding="utf-8")
 
-    # Match iOS chat-list hierarchy: keep contact names prominent and make previews quieter.
+    # Match the iOS chat-list preview size: 15pt regular in both theme slots.
     dialog_cell = dialog_cell_path.read_text(encoding="utf-8")
     preview_size_patches = (
         ("Theme.dialogs_messagePaint[0].setTextSize(dp(16));", "Theme.dialogs_messagePaint[0].setTextSize(dp(15));"),
         ("Theme.dialogs_messagePrintingPaint[0].setTextSize(dp(16));", "Theme.dialogs_messagePrintingPaint[0].setTextSize(dp(15));"),
-        ("Theme.dialogs_messagePaint[1].setTextSize(dp(15));", "Theme.dialogs_messagePaint[1].setTextSize(dp(14));"),
-        ("Theme.dialogs_messagePrintingPaint[1].setTextSize(dp(15));", "Theme.dialogs_messagePrintingPaint[1].setTextSize(dp(14));"),
     )
     for old_size, new_size in preview_size_patches:
         if old_size in dialog_cell:
@@ -1145,13 +1143,13 @@ def main() -> int:
         raise RuntimeError("Could not hide the chat-list dividers for the iOS layout")
     dialog_cell_path.write_text(dialog_cell, encoding="utf-8")
 
-    # 2) iOS chat-list time label is 13sp (Telegram Android uses 12sp).
+    # 2) iOS chat-list date label is 14pt (Font.regular(14.0) at the 17pt base).
     raz_theme_ui_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/Theme.java"
     raz_theme_ui = raz_theme_ui_path.read_text(encoding="utf-8")
     for old_time, new_time in (
-        ("dialogs_timePaint.setTextSize(dp(12));", "dialogs_timePaint.setTextSize(dp(13));"),
-        ("dialogs_timePaintBold.setTextSize(dp(12));", "dialogs_timePaintBold.setTextSize(dp(13));"),
-        ("dialogs_timePaintBoldAccent.setTextSize(dp(12));", "dialogs_timePaintBoldAccent.setTextSize(dp(13));"),
+        ("dialogs_timePaint.setTextSize(dp(12));", "dialogs_timePaint.setTextSize(dp(14));"),
+        ("dialogs_timePaintBold.setTextSize(dp(12));", "dialogs_timePaintBold.setTextSize(dp(14));"),
+        ("dialogs_timePaintBoldAccent.setTextSize(dp(12));", "dialogs_timePaintBoldAccent.setTextSize(dp(14));"),
     ):
         if old_time in raz_theme_ui:
             raz_theme_ui = raz_theme_ui.replace(old_time, new_time, 1)
@@ -3276,19 +3274,19 @@ public final class RazIos {
     public static final int CHAT_AVATAR_INSET_DP = 7;
     public static final int CHAT_AVATAR_GAP_DP = 10;
 
-    // Main chat list (Telegram iOS): 60pt avatar, 14pt start, 12pt gap, 16pt end.
+    // Main chat list (Telegram iOS): 60pt avatar, 16pt edge inset, 8pt gap, 16pt end.
     public static final int CHAT_LIST_AVATAR_SIZE_DP = 60;
-    public static final int CHAT_LIST_AVATAR_START_DP = 14;
-    public static final int CHAT_LIST_TEXT_GAP_DP = 12;
+    public static final int CHAT_LIST_AVATAR_START_DP = 16;
+    public static final int CHAT_LIST_TEXT_GAP_DP = 8;
     public static final int CHAT_LIST_TEXT_START_DP = CHAT_LIST_AVATAR_START_DP + CHAT_LIST_AVATAR_SIZE_DP + CHAT_LIST_TEXT_GAP_DP;
     public static final int CHAT_LIST_TEXT_END_DP = 16;
     public static final int CHAT_LIST_ROW_DEFAULT_DP = 76;
     public static final int CHAT_LIST_ROW_THREE_LINES_DP = 82;
     public static final int CHAT_LIST_ROW_VERTICAL_PADDING_DP = 11;
     public static final int CHAT_LIST_ROW_LINE_GAP_DP = 2;
-    public static final int CHAT_LIST_BADGE_SIZE_DP = 22;
+    public static final int CHAT_LIST_BADGE_SIZE_DP = 20;
     public static final int CHAT_LIST_BADGE_MARGIN_DP = 16;
-    public static final int CHAT_LIST_BADGE_TEXT_PADDING_DP = 7;
+    public static final int CHAT_LIST_BADGE_TEXT_PADDING_DP = 6;
     public static final float CHAT_LIST_TAB_SIZE_SP = 15f;
 
     // Message bubbles. The iOS bubble setting is clamped to 8..16; grouped corners
@@ -3349,19 +3347,19 @@ public final class RazIos {
     public static final int CALL_AVATAR_SIZE_DP = 135;
     public static final float CALL_NAME_SIZE_SP = 28f;
     public static final float CALL_STATUS_SIZE_SP = 16f;
-    public static final float CALL_BUTTON_LABEL_SIZE_SP = 12f;
+    public static final float CALL_BUTTON_LABEL_SIZE_SP = 13f;
     public static final int CALL_BUTTON_LABEL_GAP_DP = 8;
 
     // Stories viewer.
     public static final int STORY_HEADER_AVATAR_DP = 32;
     public static final int STORY_HEADER_AVATAR_RADIUS_DP = 16;
     public static final float STORY_HEADER_NAME_SIZE_SP = 14f;
-    public static final float STORY_HEADER_SUBTITLE_SIZE_SP = 13f;
+    public static final float STORY_HEADER_SUBTITLE_SIZE_SP = 11f;
     public static final float STORY_INTRO_TITLE_SIZE_SP = 22f;
     public static final float STORY_INTRO_SUBTITLE_SIZE_SP = 15f;
 
     // Media viewer.
-    public static final float MEDIA_DOC_NAME_SIZE_SP = 16f;
+    public static final float MEDIA_DOC_NAME_SIZE_SP = 17f;
     public static final float MEDIA_ACTION_BUTTON_SIZE_SP = 17f;
     public static final float MEDIA_TOOLTIP_SIZE_SP = 15f;
 
