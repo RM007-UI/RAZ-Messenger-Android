@@ -89,3 +89,7 @@ Visual acceptance is separate from translation behavior: compare the chat list, 
 ## Licensing
 
 Telegram's Android source is licensed under GPL-2.0-or-later. RAZ's customization files are intended to remain compatible with that license. See [the official source repository](https://github.com/DrKLO/Telegram) and `THIRD_PARTY_NOTICES.md`.
+
+## Cherrygram attribution
+
+Parts of the RAZ interface are based on Cherrygram — https://github.com/arsLan4k1390/Cherrygram (GPL-3.0-or-later with additional terms). RAZ is an independent client and is not Cherrygram or endorsed by its authors. See `THIRD_PARTY_NOTICES.md` and `assets/cherrygram/ADDITIONAL_TERMS.md`.
