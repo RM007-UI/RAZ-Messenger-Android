@@ -3567,7 +3567,7 @@ public final class RazIos {
 
     // Camera, gallery and story recorder.
     public static final float CAMERA_GALLERY_TITLE_SIZE_SP = 17f;
-    public static final float CAMERA_ALBUM_NAME_SIZE_SP = 17f;
+    public static final float CAMERA_ALBUM_NAME_SIZE_SP = 21f;
     public static final int CAMERA_ALBUM_THUMB_RADIUS_DP = 8;
 
     // Tablet and landscape. The split layout keeps the phone iOS navigation type
