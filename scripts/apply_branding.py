@@ -1284,7 +1284,7 @@ def main() -> int:
     ), "media player seek bar")
     raz_ios_patch(ui_root / "PhotoViewer.java", (
         ("titleTextView[i].setTextSize(20);", "titleTextView[i].setTextSize(17);"),
-        ("videoPlayerTime.setTextSize(14);", "videoPlayerTime.setTextSize(15);"),
+        ("videoPlayerTime.setTextSize(14);", "videoPlayerTime.setTextSize(13);"),
     ), "media viewer typography")
 
     # Camera and story recorder: iOS-like round gallery thumbnails and larger shutter ring.
@@ -1733,16 +1733,42 @@ def main() -> int:
         raise RuntimeError("Could not restyle the sliding-tab indicator as an iOS capsule")
     sliding_tab_path.write_text(sliding_tab, encoding="utf-8")
 
-    # iOS action sheets use a slightly larger, calmer row label than Android sheets.
+    # iOS action sheets: 20sp button labels on 57dp rows, a 13sp gray caption and a 15sp large title.
     bottom_sheet_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/BottomSheet.java"
-    bottom_sheet = bottom_sheet_path.read_text(encoding="utf-8")
-    old_sheet_item_text = "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);"
-    new_sheet_item_text = "textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"
-    if old_sheet_item_text in bottom_sheet:
-        bottom_sheet = bottom_sheet.replace(old_sheet_item_text, new_sheet_item_text, 1)
-    elif new_sheet_item_text not in bottom_sheet:
-        raise RuntimeError("Could not set the iOS sheet row text size")
-    bottom_sheet_path.write_text(bottom_sheet, encoding="utf-8")
+    raz_ios_patch(bottom_sheet_path, (
+        (
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);\n"
+            "                addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL));",
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.telegram.ui.Components.RazIos.SHEET_ITEM_SIZE_SP);\n"
+            "                addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL));",
+        ),
+        (
+            "            int height = currentType == 2 ? 80 : 48;",
+            "            int height = currentType == 2 ? 80 : org.telegram.ui.Components.RazIos.SHEET_ITEM_HEIGHT_DP;",
+        ),
+        (
+            "            int height = 48;\n            titleView.setText(title);",
+            "            int height = org.telegram.ui.Components.RazIos.SHEET_ITEM_HEIGHT_DP;\n            titleView.setText(title);",
+        ),
+        (
+            "                                    topOffset += dp(48);",
+            "                                    topOffset += dp(org.telegram.ui.Components.RazIos.SHEET_ITEM_HEIGHT_DP);",
+        ),
+        (
+            "                    containerView.addView(cell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.LEFT | Gravity.TOP, 0, topOffset, 0, 0));\n"
+            "                    topOffset += 48;",
+            "                    containerView.addView(cell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.RazIos.SHEET_ITEM_HEIGHT_DP, Gravity.LEFT | Gravity.TOP, 0, topOffset, 0, 0));\n"
+            "                    topOffset += org.telegram.ui.Components.RazIos.SHEET_ITEM_HEIGHT_DP;",
+        ),
+        (
+            "                titleView.setTextColor(getThemedColor(Theme.key_dialogTextBlack));\n                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);",
+            "                titleView.setTextColor(getThemedColor(Theme.key_dialogTextBlack));\n                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.telegram.ui.Components.RazIos.SHEET_TITLE_SIZE_SP);",
+        ),
+        (
+            "                titleView.setTextColor(getThemedColor(Theme.key_dialogTextGray2));\n                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "                titleView.setTextColor(getThemedColor(Theme.key_dialogTextGray2));\n                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.telegram.ui.Components.RazIos.SHEET_CAPTION_SIZE_SP);",
+        ),
+    ), "action sheet layout")
 
     # Telegram iOS inset grouped lists: a little more side margin and rounder cards.
     universal_recycler_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/UniversalRecyclerView.java"
@@ -3243,6 +3269,179 @@ public class RazGlassDrawable extends Drawable {
         ),
     ), "glass navigation bar")
 
+    # ------------------------------------------------------------------
+    # iOS source review: context menus, alerts, the music player and the
+    # settings cells that still used Android defaults.
+    # ------------------------------------------------------------------
+    raz_ios_patch(ui_dir / "ActionBar/ActionBarMenuSubItem.java", (
+        (
+            "            subtextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "            subtextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "context menu subtext")
+    raz_ios_patch(ui_dir / "Components/ItemOptions.java", (
+        (
+            "        subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "context menu user row subtitle")
+    raz_ios_patch(ui_dir / "ActionBar/AlertDialog.java", (
+        (
+            "            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);",
+            "            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, org.telegram.ui.Components.RazIos.ALERT_TITLE_SIZE_SP);",
+        ),
+        (
+            "        messageTextView.setTextColor(getThemedColor(topAnimationIsNew ? Theme.key_windowBackgroundWhiteGrayText : Theme.key_dialogTextBlack));\n        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+            "        messageTextView.setTextColor(getThemedColor(topAnimationIsNew ? Theme.key_windowBackgroundWhiteGrayText : Theme.key_dialogTextBlack));\n        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+        ),
+        (
+            "                paint.setTextSize(dp(16));\n                paint.setTypeface(AndroidUtilities.bold());",
+            "                paint.setTextSize(dp(org.telegram.ui.Components.RazIos.ALERT_BUTTON_SIZE_SP));\n                paint.setTypeface(AndroidUtilities.bold());",
+        ),
+    ), "alert typography")
+    raz_ios_patch(ui_dir / "Components/AudioPlayerAlert.java", (
+        (
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);\n                textView.setEllipsize(TextUtils.TruncateAt.END);",
+            "                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);\n                textView.setEllipsize(TextUtils.TruncateAt.END);",
+        ),
+        (
+            "        seekBarView.setLineWidth(4);",
+            "        seekBarView.setLineWidth(7);",
+        ),
+        (
+            "                imageViews[i].setRoundRadius(dp(4));",
+            "                imageViews[i].setRoundRadius(dp(10));",
+        ),
+        (
+            "        bigAlbumConver.setRoundRadius(dp(8));",
+            "        bigAlbumConver.setRoundRadius(dp(4));",
+        ),
+        (
+            "playerLayout.addView(coverContainer, LayoutHelper.createFrame(44, 44, Gravity.TOP | Gravity.RIGHT, 0, 20, 20, 0));",
+            "playerLayout.addView(coverContainer, LayoutHelper.createFrame(46, 46, Gravity.TOP | Gravity.RIGHT, 0, 20, 20, 0));",
+        ),
+        (
+            "final int padding = (b != null && imageReceiver.hasImageLoaded() || imageReceiver.hasBitmapImage()) ? AndroidUtilities.dp(64) : 0;",
+            "final int padding = (b != null && imageReceiver.hasImageLoaded() || imageReceiver.hasBitmapImage()) ? AndroidUtilities.dp(66) : 0;",
+        ),
+        (
+            "        timeTextView.setTextSize(12);\n        timeTextView.setText(\"0:00\");\n        timeTextView.setTextColor(getThemedColor(Theme.key_player_time));",
+            "        timeTextView.setTextSize(12);\n        timeTextView.setTypeface(AndroidUtilities.bold());\n        timeTextView.setText(\"0:00\");\n        timeTextView.setTextColor(getThemedColor(Theme.key_player_time));",
+        ),
+        (
+            "        durationTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);\n        durationTextView.setTextColor(getThemedColor(Theme.key_player_time));",
+            "        durationTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);\n        durationTextView.setTypeface(AndroidUtilities.bold());\n        durationTextView.setTextColor(getThemedColor(Theme.key_player_time));",
+        ),
+    ), "music player")
+    raz_ios_patch(ui_dir / "Cells/HeaderCell.java", (
+        (
+            "            animatedTextView.setTextSize(AndroidUtilities.dp(14));",
+            "            animatedTextView.setTextSize(AndroidUtilities.dp(13));",
+        ),
+        (
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+        ),
+    ), "list section headers")
+    raz_ios_patch(ui_dir / "Cells/GraySectionCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+        ),
+        (
+            "        rightTextView.setTextSize(dp(14));",
+            "        rightTextView.setTextSize(dp(13));",
+        ),
+    ), "gray section headers")
+    raz_ios_patch(ui_dir / "Cells/TextInfoPrivacyCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+        ),
+    ), "settings footer text")
+    raz_ios_patch(ui_dir / "Cells/TextCheckCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "settings switch cell")
+    raz_ios_patch(ui_dir / "Cells/TextCheckCell2.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "settings switch cell 2")
+    raz_ios_patch(ui_dir / "Cells/TextCheckBoxCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+    ), "settings checkbox cell")
+    raz_ios_patch(ui_dir / "Cells/TextColorCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+    ), "settings color cell")
+    raz_ios_patch(ui_dir / "Cells/TextRightIconCell.java", (
+        (
+            "        textView.setTextSize(16);",
+            "        textView.setTextSize(17);",
+        ),
+    ), "settings right icon cell")
+    raz_ios_patch(ui_dir / "Cells/EditTextSettingsCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+    ), "settings input cell")
+    raz_ios_patch(ui_dir / "Cells/TextPriceCell.java", (
+        (
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);",
+        ),
+    ), "settings price cell")
+    raz_ios_patch(ui_dir / "Cells/TextDetailCell.java", (
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+        (
+            "        rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "profile detail cell")
+    raz_ios_patch(ui_dir / "Cells/TextDetailSettingsCell.java", (
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "settings detail cell")
+    raz_ios_patch(ui_dir / "Cells/SettingsSearchCell.java", (
+        (
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);",
+            "        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);",
+        ),
+    ), "settings search value")
+    raz_ios_patch(ui_dir / "SettingsActivity.java", (
+        (
+            "            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);\n            textLayout.addView(subtitleView",
+            "            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);\n            textLayout.addView(subtitleView",
+        ),
+    ), "settings home rows")
+
     (ui_dir / "Components/RazIos.java").write_text(r'''package org.telegram.ui.Components;
 
 import android.graphics.Paint;
@@ -3309,6 +3508,7 @@ public final class RazIos {
     public static final int MENU_CORNER_RADIUS_DP = 16;
     public static final int MENU_ROW_HEIGHT_DP = 50;
     public static final int SHEET_CORNER_RADIUS_DP = 16;
+    public static final int SHEET_ITEM_HEIGHT_DP = 57;
     public static final int ALERT_WIDTH_DP = 270;
     public static final int ALERT_CORNER_RADIUS_DP = 14;
     public static final float SHEET_DIM_ALPHA = 0.5f;
@@ -3330,7 +3530,9 @@ public final class RazIos {
     public static final float NAV_SUBTITLE_SIZE_SP = 13f;
     public static final float SEARCH_TEXT_SIZE_SP = 17f;
     public static final float MENU_ROW_SIZE_SP = 17f;
-    public static final float SHEET_TITLE_SIZE_SP = 20f;
+    public static final float SHEET_ITEM_SIZE_SP = 20f;
+    public static final float SHEET_TITLE_SIZE_SP = 15f;
+    public static final float SHEET_CAPTION_SIZE_SP = 13f;
     public static final float SETTINGS_ROW_SIZE_SP = 17f;
     public static final float PROFILE_NAME_SIZE_SP = 28f;
     public static final float PROFILE_STATUS_SIZE_SP = 17f;
