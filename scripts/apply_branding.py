@@ -2707,9 +2707,9 @@ public class RazGlassDrawable extends Drawable {
 
     # ------------------------------------------------------------------
     # Phase 4: Telegram iOS conversation screen and its components.
-    # 34pt bubble-free message avatar, 15pt compact media corners, 8pt reply
-    # thumbnails, a 46dp compose row with a centered 34dp send circle and
-    # rounder service/date capsules.
+    # 34pt bubble-free message avatar, 15pt compact media corners with 7pt
+    # grouped corners, 8pt reply thumbnails, a 40dp compose capsule with a
+    # 40x34 send capsule inset 3dp and rounder service/date capsules.
     # ------------------------------------------------------------------
     raz_ios_patch(ui_dir / "Cells/ChatMessageCell.java", (
         ("avatarImage.setRoundRadius(dp(21));", "avatarImage.setRoundRadius(dp(" + R + ".CHAT_AVATAR_SIZE_DP / 2));"),
@@ -2723,7 +2723,7 @@ public class RazGlassDrawable extends Drawable {
             "                }\n"
             "                int nearRad = Math.min(dp(3), rad);",
             "                rad = " + R + ".compactBubbleRadius(SharedConfig.bubbleRadius);\n"
-            "                int nearRad = Math.min(dp(3), rad);",
+            "                int nearRad = " + R + ".bubbleMergedRadius(SharedConfig.bubbleRadius);",
         ),
         (
             "avatarImage.setImageCoords(dp(currentMessageObject.isRepostPreview ? 15 : 6), avatarImage.getImageY(), dp(currentMessageObject.isRepostPreview ? 36 : 42), dp(currentMessageObject.isRepostPreview ? 36 : 42));",
@@ -2736,10 +2736,74 @@ public class RazGlassDrawable extends Drawable {
     raz_ios_patch(ui_dir / "Components/ChatActivityEnterView.java", (
         ("    public static final int DEFAULT_HEIGHT = 44;", "    public static final int DEFAULT_HEIGHT = " + R + ".COMPOSE_FIELD_RESERVED_DP;"),
         ("                final int height = Math.max(dp(44), getMeasuredHeight());", "                final int height = Math.max(dp(" + R + ".COMPOSE_FIELD_RESERVED_DP), getMeasuredHeight());"),
-        ("            return getMeasuredHeight() - dp(10);", "            return dp(" + R + ".SEND_BUTTON_SIZE_DP);", 0),
-        ("            final float right = getMeasuredWidth() - dp(4) - circlePadX;", "            final float right = getMeasuredWidth() - dp(6) - circlePadX;"),
-        ("            final float bottom = getMeasuredHeight() - dp(4) - circlePadY;", "            final float bottom = getMeasuredHeight() - dp(6) - circlePadY;"),
-        ("                setPivotX(w - dp(22));\n                setPivotY(h - dp(22));", "                setPivotX(w - dp(23));\n                setPivotY(h - dp(23));"),
+        ("        messageEditText.setPadding(0, dp(9), 0, dp(10));", "        messageEditText.setPadding(0, dp(" + R + ".COMPOSE_FIELD_TOP_INSET_DP), 0, dp(" + R + ".COMPOSE_FIELD_BOTTOM_INSET_DP));"),
+        ("            messageEditText.setPadding(0, dp(9), padding, dp(10));", "            messageEditText.setPadding(0, dp(" + R + ".COMPOSE_FIELD_TOP_INSET_DP), padding, dp(" + R + ".COMPOSE_FIELD_BOTTOM_INSET_DP));"),
+        (
+            "        public int getCircleWidth() {\n"
+            "            if (circleWidth >= 0)\n"
+            "                return circleWidth;\n"
+            "            return getMeasuredHeight() - dp(10);\n"
+            "        }",
+            "        public int getCircleWidth() {\n"
+            "            if (circleWidth >= 0)\n"
+            "                return circleWidth;\n"
+            "            return dp(" + R + ".SEND_BUTTON_WIDTH_DP);\n"
+            "        }",
+        ),
+        (
+            "        public int getCircleHeight() {\n"
+            "            if (circleHeight >= 0)\n"
+            "                return circleHeight;\n"
+            "            return getMeasuredHeight() - dp(10);\n"
+            "        }",
+            "        public int getCircleHeight() {\n"
+            "            if (circleHeight >= 0)\n"
+            "                return circleHeight;\n"
+            "            return dp(" + R + ".SEND_BUTTON_HEIGHT_DP);\n"
+            "        }",
+        ),
+        ("            final float right = getMeasuredWidth() - dp(4) - circlePadX;", "            final float right = getMeasuredWidth() - dp(" + R + ".SEND_BUTTON_INSET_DP) - circlePadX;"),
+        ("            final float bottom = getMeasuredHeight() - dp(4) - circlePadY;", "            final float bottom = getMeasuredHeight() - dp(" + R + ".SEND_BUTTON_INSET_DP) - circlePadY;"),
+        ("                setPivotX(w - dp(22));\n                setPivotY(h - dp(22));", "                setPivotX(w - dp(" + R + ".SEND_BUTTON_WIDTH_DP / 2 + " + R + ".SEND_BUTTON_INSET_DP));\n                setPivotY(h - dp(" + R + ".SEND_BUTTON_HEIGHT_DP / 2 + " + R + ".SEND_BUTTON_INSET_DP));"),
+        (
+            "        private void checkBackgroundRect() {\n"
+            "            final float margin = dpf2(3);\n"
+            "            final float height = dpf2(38);\n"
+            "            final float width = lerp(\n"
+            "                Math.max(height, dpf2(10 + 10) + priceText.getCurrentWidth()),\n"
+            "                height, sameWidthFactor);\n"
+            "            backgroundRect.set(\n"
+            "                    getMeasuredWidth() - width - margin,\n"
+            "                    getMeasuredHeight() - height - margin,\n"
+            "                    getMeasuredWidth() - margin,\n"
+            "                    getMeasuredHeight() - margin\n"
+            "            );\n"
+            "        }",
+            "        private void checkBackgroundRect() {\n"
+            "            final float margin = dpf2(" + R + ".SEND_BUTTON_INSET_DP);\n"
+            "            final float height = getCircleHeight();\n"
+            "            final float width = lerp(\n"
+            "                Math.max(getCircleWidth(), dpf2(10 + 10) + priceText.getCurrentWidth()),\n"
+            "                height, sameWidthFactor);\n"
+            "            backgroundRect.set(\n"
+            "                    getMeasuredWidth() - width - margin,\n"
+            "                    getMeasuredHeight() - height - margin,\n"
+            "                    getMeasuredWidth() - margin,\n"
+            "                    getMeasuredHeight() - margin\n"
+            "            );\n"
+            "        }",
+        ),
+        (
+            "                canvas.drawRoundRect(backgroundRect, dp(RADIUS), dp(RADIUS), backgroundPaint);",
+            "                final float backgroundRadius = Math.min(backgroundRect.width(), backgroundRect.height()) / 2f;\n"
+            "                canvas.drawRoundRect(backgroundRect, backgroundRadius, backgroundRadius, backgroundPaint);",
+        ),
+        (
+            "                x = Math.round(backgroundRect.right - backgroundRect.height() / 2f - drawable.getIntrinsicWidth() / 2f);\n"
+            "                y = Math.round(backgroundRect.top + backgroundRect.height() / 2f - drawable.getIntrinsicHeight() / 2f);",
+            "                x = Math.round(backgroundRect.centerX() - drawable.getIntrinsicWidth() / 2f);\n"
+            "                y = Math.round(backgroundRect.centerY() - drawable.getIntrinsicHeight() / 2f);",
+        ),
     ), "conversation compose row")
     raz_ios_patch(ui_dir / "Cells/ChatActionCell.java", (
         ("            final int corner = dp(11);", "            final int corner = dp(14);"),
@@ -3497,10 +3561,17 @@ public final class RazIos {
     public static final int BUBBLE_COMPACT_RADIUS_DP = 15;
     public static final int BUBBLE_REPLY_RADIUS_DP = 8;
 
-    // Compose bar.
+    // Compose bar. iOS input capsule at 17pt: 31pt field + 5pt top and 4pt
+    // bottom internal insets = 40pt tall, corner radius 20pt. The send capsule
+    // is 40x34pt with corner radius 17pt, inset 3pt from the field's edge.
     public static final int SEND_BUTTON_SIZE_DP = 34;
+    public static final int SEND_BUTTON_WIDTH_DP = 40;
+    public static final int SEND_BUTTON_HEIGHT_DP = 34;
+    public static final int SEND_BUTTON_INSET_DP = 3;
     public static final int SEND_CAPSULE_HEIGHT_DP = 40;
-    public static final int COMPOSE_FIELD_RESERVED_DP = 46;
+    public static final int COMPOSE_FIELD_TOP_INSET_DP = 5;
+    public static final int COMPOSE_FIELD_BOTTOM_INSET_DP = 4;
+    public static final int COMPOSE_FIELD_RESERVED_DP = 40;
     public static final int COMPOSE_FIELD_RADIUS_DP = 20;
 
     // Menus, sheets and alerts.
