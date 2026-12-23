@@ -43,5 +43,6 @@
 ## ۵. تأییدها
 
 - محلی: `python3 -m py_compile scripts/apply_cherrygram_port.py` موفق؛ اعمال پوشش روی درخت تمیز Cherrygram موفق؛ `:TMessagesProj:compileDebugJavaWithJavac`، `:TMessagesProj_App:processAfatDebugResources`، `:TMessagesProj_App:compileAfatDebugJavaWithJavac` و `:TMessagesProj_App:processAfatDebugManifest` همگی BUILD SUCCESSFUL.
-- ساخت کامل APK (شامل کامپایل بومی NDK/CMake): از طریق GitHub Actions (`build-android.yml`) در حال انجام/تأیید است؛ نتیجه در Artifact `RAZ-debug-armv7-arm64` خواهد بود.
+- ساخت کامل APK (شامل کامپایل بومی NDK/CMake): در GitHub Actions اجرای ۱۷۸ روی کامیت `a3a610f` موفق شد و APK دیباگ با نام بستهٔ `com.rm007.raz.beta`، برچسب `RAZ` و هر دو ABI در Artifact `RAZ-debug-armv7-arm64` قرار دارد.
+- برای کامپایل بومی، سه ماژول خصوصی Cherrygram که در مخزن عمومی منتشر نشده‌اند با پوشش خالی جای‌گزین شدند: `jni/colorado/*`، `jni/security/secure_validator.{hpp,cpp}` (شامل `tgnetPrepareRuntime`) و `jni/security/skCrypter.hpp` (نسخهٔ متن ساده). این جای‌گزین‌ها اعتبارسنجی امضا/مسیر و مبهم‌سازی رشتهٔ Cherrygram را غیرفعال می‌کنند و روی قابلیت‌های RAZ اثری ندارند.
 - آزمون روی گوشی انجام نشده است.
