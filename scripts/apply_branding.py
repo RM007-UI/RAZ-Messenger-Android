@@ -9152,6 +9152,125 @@ public class RazLockActivity extends BaseFragment {
     icon_dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(icon_src, icon_dst)
 
+    # ------------------------------------------------------------------
+    # Cherrygram UI port, slice 1.
+    # Source: https://github.com/arsLan4k1390/Cherrygram @ 7686fe17d85d8cf9529e21fcc1117f7db05bb08d
+    # (Cherrygram 11.8.0, Telegram for Android 13.4.6 base).
+    # RAZ pins Telegram 13.0.2, so the Solar icon pack wrapper and icon map are
+    # Java ports of uz.unnarsx.cherrygram.core.icons (the 13.0.2 build has no Kotlin
+    # plugin). CGSnowflakesEffect and the Solar drawables are copied unchanged.
+    # ------------------------------------------------------------------
+    cherry_assets = ROOT / "assets/cherrygram"
+    cherry_solar_src = cherry_assets / "solar/drawable"
+    cherry_solar_dst = upstream / "TMessagesProj/src/main/res-solar/drawable"
+    solar_files = sorted(cherry_solar_src.glob("*.xml"))
+    if len(solar_files) < 300:
+        raise RuntimeError(f"Cherrygram Solar icon pack is incomplete: {len(solar_files)} files")
+    cherry_solar_dst.mkdir(parents=True, exist_ok=True)
+    for solar_file in solar_files:
+        shutil.copy2(solar_file, cherry_solar_dst / solar_file.name)
+
+    cherry_java_src = cherry_assets / "java"
+    cherry_java_dst = upstream / "TMessagesProj/src/main/java"
+    cherry_java_files = sorted(cherry_java_src.rglob("*.java"))
+    cherry_required = {
+        "uz/unnarsx/cherrygram/core/icons/CherryResources.java",
+        "uz/unnarsx/cherrygram/core/icons/icon_replaces/BaseIconReplace.java",
+        "uz/unnarsx/cherrygram/core/icons/icon_replaces/SolarIconReplace.java",
+        "uz/unnarsx/cherrygram/misc/CGSnowflakesEffect.java",
+    }
+    cherry_present = {p.relative_to(cherry_java_src).as_posix() for p in cherry_java_files}
+    missing_cherry = sorted(cherry_required - cherry_present)
+    if missing_cherry:
+        raise RuntimeError("Missing Cherrygram port sources: " + ", ".join(missing_cherry))
+    for java_file in cherry_java_files:
+        target = cherry_java_dst / java_file.relative_to(cherry_java_src)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(java_file, target)
+
+    # Register the new drawable source set with the library module.
+    lib_gradle_path = upstream / "TMessagesProj/build.gradle"
+    lib_gradle = lib_gradle_path.read_text(encoding="utf-8")
+    if "'src/main/res-solar'" not in lib_gradle:
+        lib_gradle, count = re.subn(
+            r'(android \{\n)',
+            r"\1    sourceSets {\n        main {\n            res.srcDirs = ['src/main/res', 'src/main/res-solar']\n        }\n    }\n\n",
+            lib_gradle,
+            count=1,
+        )
+        if count != 1:
+            raise RuntimeError("Could not register the res-solar source set")
+        lib_gradle_path.write_text(lib_gradle, encoding="utf-8")
+
+    # Wrap LaunchActivity resources so the Solar pack replaces stock Telegram icons.
+    launch_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java"
+    launch_source = launch_path.read_text(encoding="utf-8")
+    if "CherryResources" not in launch_source:
+        launch_source = one(
+            r'(public class LaunchActivity extends [^{]+\{\n)',
+            r'\1'
+            '    // Cherrygram Solar icon pack hook (ported from Cherrygram core/icons/CGUIResources.kt).\n'
+            '    private uz.unnarsx.cherrygram.core.icons.CherryResources razCherryResources;\n'
+            '    private android.content.res.AssetManager razCherryAssetManager;\n\n'
+            '    @Override\n'
+            '    public android.content.res.Resources getResources() {\n'
+            '        android.content.res.Resources base = super.getResources();\n'
+            '        if (razCherryAssetManager != base.getAssets()) {\n'
+            '            razCherryResources = new uz.unnarsx.cherrygram.core.icons.CherryResources(base);\n'
+            '            razCherryAssetManager = base.getAssets();\n'
+            '        }\n'
+            '        return razCherryResources;\n'
+            '    }\n\n',
+            launch_source,
+            "LaunchActivity CherryResources hook",
+        )
+        launch_path.write_text(launch_source, encoding="utf-8")
+
+    # Use Cherrygram's ActionBar snow effect (CGSnowflakesEffect) in place of the stock one.
+    action_bar_port_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java"
+    action_bar_port = action_bar_port_path.read_text(encoding="utf-8")
+    if "CGSnowflakesEffect" not in action_bar_port:
+        action_bar_port = one(
+            r'import org\.telegram\.ui\.Components\.SnowflakesEffect;\n',
+            'import org.telegram.ui.Components.SnowflakesEffect;\n'
+            'import uz.unnarsx.cherrygram.misc.CGSnowflakesEffect;\n',
+            action_bar_port,
+            "ActionBar CGSnowflakesEffect import",
+        )
+        action_bar_port, count = re.subn(
+            r'\bnew SnowflakesEffect\(0\)',
+            'new CGSnowflakesEffect(0)',
+            action_bar_port,
+        )
+        if count != 2:
+            raise RuntimeError(f"Unexpected ActionBar SnowflakesEffect constructor count: {count}")
+        action_bar_port = one(
+            r'private SnowflakesEffect snowflakesEffect;',
+            'private CGSnowflakesEffect snowflakesEffect;',
+            action_bar_port,
+            "ActionBar snow field type",
+        )
+        action_bar_port_path.write_text(action_bar_port, encoding="utf-8")
+
+    # Cherrygram attribution in the RAZ Settings legal footer (GPL-3.0-or-later + ADDITIONAL_TERMS).
+    raz_settings = raz_settings_path.read_text(encoding="utf-8")
+    if "Based on Cherrygram" not in raz_settings:
+        raz_settings = one(
+            r'(        fragmentView = scrollView;\n        return fragmentView;\n    \}\n\})',
+            '        TextView cherryLegal = new TextView(context);\n'
+            '        cherryLegal.setText("Based on Cherrygram — https://github.com/arsLan4k1390/Cherrygram\\\\n"\n'
+            '                + "RAZ is an independent client and is not Cherrygram or endorsed by its authors.\\\\n"\n'
+            '                + "Cherrygram code is licensed under GPL-3.0-or-later with additional terms.");\n'
+            '        cherryLegal.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);\n'
+            '        cherryLegal.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2));\n'
+            '        cherryLegal.setPadding(0, AndroidUtilities.dp(24), 0, AndroidUtilities.dp(8));\n'
+            '        list.addView(cherryLegal, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));\n'
+            r'\1',
+            raz_settings,
+            "RazSettingsActivity Cherrygram attribution",
+        )
+        raz_settings_path.write_text(raz_settings, encoding="utf-8")
+
     print(f"Applied RAZ branding to {upstream}")
     print(f"Debug application ID: {package_id}.beta")
     print("API credential values were not printed.")
