@@ -10,6 +10,8 @@ on:
       - 'scripts/apply_branding.py'
       - 'config/brand.json'
       - 'assets/icons/**'
+      - 'assets/raz-port/**'
+      - 'scripts/apply_cherrygram_port.py'
 
 permissions:
   contents: write
@@ -35,11 +37,11 @@ jobs:
       - name: Checkout RAZ customization files
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -108,22 +110,25 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
 
-      - name: Download pinned official Telegram Android source
+      - name: Download pinned Cherrygram Android source
         env:
-          UPSTREAM_COMMIT: f32ffeec763f0bdbf4bec25b52d654f77bff733d
+          UPSTREAM_COMMIT: 7686fe17d85d8cf9529e21fcc1117f7db05bb08d
         shell: bash
         run: |
           set -euo pipefail
-          git clone --depth=1 https://github.com/DrKLO/Telegram.git upstream
+          git clone --depth=1 https://github.com/arsLan4k1390/Cherrygram.git upstream
           git -C upstream fetch --depth=1 origin "$UPSTREAM_COMMIT"
           git -C upstream checkout --detach "$UPSTREAM_COMMIT"
           git -C upstream submodule sync --recursive
           git -C upstream submodule update --init --recursive --depth=1
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
-          echo "Upstream commit: $(git -C upstream rev-parse HEAD)" | tee upstream-commit.txt
+          {
+            echo "Cherrygram commit: $(git -C upstream rev-parse HEAD)"
+            echo "RAZ overlay commit: ${GITHUB_SHA}"
+          } | tee upstream-commit.txt
 
-      - name: Apply RAZ branding
-        run: python3 scripts/apply_branding.py upstream
+      - name: Apply RAZ port overlay
+        run: python3 scripts/apply_cherrygram_port.py upstream
 
       - name: Set a unique RAZ app version for this build
         shell: bash
@@ -145,8 +150,9 @@ jobs:
           version_code = int(version_code_match.group(1)) + run_number * 100 + run_attempt
           source, name_count = re.subn(r"(?m)^APP_VERSION_NAME=.*$", f"APP_VERSION_NAME={version_name}", source, count=1)
           source, code_count = re.subn(r"(?m)^APP_VERSION_CODE=\d+$", f"APP_VERSION_CODE={version_code}", source, count=1)
-          if name_count != 1 or code_count != 1:
-              raise SystemExit(f"Could not update RAZ version fields (name={name_count}, code={code_count})")
+          source, cherry_count = re.subn(r"(?m)^APP_VERSION_NAME_CHERRY=.*$", f"APP_VERSION_NAME_CHERRY={version_name}", source, count=1)
+          if name_count != 1 or code_count != 1 or cherry_count != 1:
+              raise SystemExit(f"Could not update RAZ version fields (name={name_count}, code={code_count}, cherry={cherry_count})")
           properties.write_text(source, encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"RAZ_VERSION_NAME={version_name}\n")
@@ -173,7 +179,7 @@ jobs:
           if not keystore_bytes:
               raise SystemExit("The RAZ release keystore secret decoded to an empty file")
 
-          keystore = Path("upstream/TMessagesProj/config/release.keystore")
+          keystore = Path("upstream/Your_Key.jks")
           keystore.write_bytes(keystore_bytes)
           keystore.chmod(0o600)
 
@@ -216,33 +222,29 @@ jobs:
           print("Validated the private RAZ release keystore and configured signing properties.")
           PY
 
-      - name: Configure ARMv7 + ARM64 native libraries
+      - name: Prepare debug signing key (debug test mode)
+        if: env.RAZ_RELEASE_READY != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f upstream/Your_Key.jks
+          keytool -genkeypair -keystore upstream/Your_Key.jks -storepass android -keypass android \
+            -alias androidkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=RAZ Debug, O=RAZ, C=IR" >/dev/null
+          echo "Generated an ephemeral debug signing key for the test APK."
+
+      - name: Verify ARMv7 + ARM64 native configuration
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          app_path = Path("upstream/TMessagesProj_App/build.gradle")
-          app_source = app_path.read_text()
-          app_pattern = r'(?m)^([ \t]*afat[ \t]*\{[ \t]*\n[ \t]*ndk[ \t]*\{[ \t]*\n[ \t]*abiFilters[ \t]+)[^\n]+'
-          app_updated, app_count = re.subn(app_pattern, r'\1"armeabi-v7a", "arm64-v8a"', app_source, count=1)
-          if app_count != 1:
-              raise SystemExit("Could not locate the app afat ABI filter; refusing an unsafe build edit")
-          app_path.write_text(app_updated)
-
-          library_path = Path("upstream/TMessagesProj/build.gradle")
-          library_source = library_path.read_text()
-          library_anchor = '        minSdkVersion 23\n        targetSdkVersion 36\n'
-          if library_source.count(library_anchor) != 1:
-              raise SystemExit("Could not locate the library defaultConfig SDK settings; refusing an unsafe build edit")
-          library_updated = library_source.replace(
-              library_anchor,
-              library_anchor + '\n        ndk {\n            abiFilters "armeabi-v7a", "arm64-v8a"\n        }\n',
-              1,
-          )
-          library_path.write_text(library_updated)
-          print("Configured app and Telegram library native builds for armeabi-v7a and arm64-v8a")
+          app = Path("upstream/TMessagesProj_App/build.gradle").read_text()
+          lib = Path("upstream/TMessagesProj/build.gradle").read_text()
+          for label, text in (("app", app), ("library", lib)):
+              if '"armeabi-v7a", "arm64-v8a"' not in text:
+                  raise SystemExit(f"Missing dual-ABI filters in the {label} build file")
+          print("Verified armeabi-v7a and arm64-v8a native filters in the overlay build files")
           PY
 
       - name: Build signed release APK (ARMv7 + ARM64)
@@ -306,10 +308,12 @@ jobs:
           set -euo pipefail
           mkdir -p artifact "$RUNNER_TEMP/raz-source-overlay"
           apk_name="RAZ-${RAZ_VERSION_NAME}-armv7-arm64.apk"
-          cp upstream/TMessagesProj_App/build/outputs/apk/afat/release/app.apk "artifact/$apk_name"
+          apk_file="$(find upstream/TMessagesProj_App/build/outputs/apk/afat/release -name 'RAZ-*.apk' | head -n 1)"
+          test -n "$apk_file"
+          cp "$apk_file" "artifact/$apk_name"
           echo "Versioned APK: $apk_name"
           cp upstream-commit.txt artifact/
-          keytool -list -v -keystore "upstream/TMessagesProj/config/release.keystore" \
+          keytool -list -v -keystore "upstream/Your_Key.jks" \
             -storepass "$RAZ_RELEASE_STORE_PASSWORD" -alias "$RAZ_RELEASE_KEY_ALIAS" \
             | awk '/SHA256:/ {print $0}' > artifact/RAZ-signing-certificate-sha256.txt
           test -s artifact/RAZ-signing-certificate-sha256.txt
@@ -328,6 +332,9 @@ jobs:
           cp assets/icons/raz_launcher.xml "$overlay/assets/icons/"
           cp config/brand.json "$overlay/config/"
           cp scripts/apply_branding.py "$overlay/scripts/"
+          cp scripts/apply_cherrygram_port.py "$overlay/scripts/"
+          mkdir -p "$overlay/assets/raz-port"
+          cp assets/raz-port/* "$overlay/assets/raz-port/"
           cp README.md LICENSE THIRD_PARTY_NOTICES.md BUILD_STATUS_FA.md "$overlay/"
           printf '%s\n' \
             'RAZ - یادداشت نسخهٔ پایدار' \
@@ -346,16 +353,21 @@ jobs:
           set -euo pipefail
           mkdir -p artifact "$RUNNER_TEMP/raz-source-overlay"
           apk_name="RAZ-${RAZ_VERSION_NAME}-armv7-arm64.apk"
-          cp upstream/TMessagesProj_App/build/outputs/apk/afat/debug/app.apk "artifact/$apk_name"
+          apk_file="$(find upstream/TMessagesProj_App/build/outputs/apk/afat/debug -name 'RAZ-*.apk' | head -n 1)"
+          test -n "$apk_file"
+          cp "$apk_file" "artifact/$apk_name"
           echo "Versioned APK: $apk_name"
           cp upstream-commit.txt artifact/
-          keytool -list -v -keystore "upstream/TMessagesProj/config/release.keystore" -storepass android -alias androidkey \
+          keytool -list -v -keystore "upstream/Your_Key.jks" -storepass android -alias androidkey \
             | awk '/SHA256:/ {print $0}' > artifact/RAZ-signing-certificate-sha256.txt
           test -s artifact/RAZ-signing-certificate-sha256.txt
           "$ANDROID_SDK_ROOT/build-tools/36.0.0/aapt2" dump badging "artifact/$apk_name" > "$RUNNER_TEMP/raz-badging.txt"
           grep -F "package: name='com.rm007.raz.beta'" "$RUNNER_TEMP/raz-badging.txt" >/dev/null
           grep -F "application-label:'RAZ'" "$RUNNER_TEMP/raz-badging.txt" >/dev/null
-          echo "Validated debug APK package name and RAZ app name."
+          unzip -Z1 "artifact/$apk_name" > "$RUNNER_TEMP/raz-apk-files.txt"
+          grep 'lib/armeabi-v7a/' "$RUNNER_TEMP/raz-apk-files.txt" >/dev/null
+          grep 'lib/arm64-v8a/' "$RUNNER_TEMP/raz-apk-files.txt" >/dev/null
+          echo "Validated debug APK package name, RAZ app name, and both ARM ABIs."
 
           overlay="$RUNNER_TEMP/raz-source-overlay"
           mkdir -p "$overlay/.github/workflows" "$overlay/assets/icons" "$overlay/config" "$overlay/scripts"
@@ -363,6 +375,9 @@ jobs:
           cp assets/icons/raz_launcher.xml "$overlay/assets/icons/"
           cp config/brand.json "$overlay/config/"
           cp scripts/apply_branding.py "$overlay/scripts/"
+          cp scripts/apply_cherrygram_port.py "$overlay/scripts/"
+          mkdir -p "$overlay/assets/raz-port"
+          cp assets/raz-port/* "$overlay/assets/raz-port/"
           cp README.md LICENSE THIRD_PARTY_NOTICES.md BUILD_STATUS_FA.md "$overlay/"
           printf '%s\n' \
             'RAZ - یادداشت امضای نسخه آزمایشی' \
