@@ -1101,23 +1101,10 @@ def main() -> int:
         theme_activity = theme_activity.replace("SharedConfig.bubbleRadius != 17", "SharedConfig.bubbleRadius != 16")
     theme_activity_path.write_text(theme_activity, encoding="utf-8")
 
-    # Give the input row the iOS-style translucent capsule surface and cool hairline border.
-    # The existing send/attachment/emoji handlers and layout remain intact.
+    # Keep the input row background transparent so the native blurred glass capsule
+    # behind it stays visible. Do not paint the RAZ blue-tinted glass surface here.
     compose_path = upstream / "TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java"
     compose_source = compose_path.read_text(encoding="utf-8")
-    compose_anchor = (
-        r'(        frameLayout\.setClipChildren\(false\);\n)'
-        r'(        textFieldContainer\.addView\(frameLayout, LayoutHelper\.createFrame\(LayoutHelper\.MATCH_PARENT)'
-    )
-    compose_replacement = (
-        r'\1'
-        '        frameLayout.setBackground(new org.telegram.ui.Components.RazGlassDrawable(dp(org.telegram.ui.Components.RazIos.COMPOSE_FIELD_RADIUS_DP), dp(1)));\n'
-        '        frameLayout.setClipToOutline(true);\n'
-        r'\2'
-    )
-    compose_source, count = re.subn(compose_anchor, compose_replacement, compose_source, count=1)
-    if count != 1:
-        raise RuntimeError("Could not attach the RAZ pill-style compose background")
     old_compose_text_size = "messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);"
     new_compose_text_size = "messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);"
     if old_compose_text_size in compose_source:
